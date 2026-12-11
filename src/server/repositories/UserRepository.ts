@@ -270,8 +270,40 @@ export class UserRepository {
       const nameIdx = header.findIndex((h: string) => /姓名|name/.test(h));
       if (classIdx < 0 || numberIdx < 0 || nameIdx < 0) { result.students.errors.push({ row: header, message: "表头不完整" }); return result; }
       const hasSeparateGrade = gradeIdx >= 0;
-      const parseGradeFromClass = (cn: string): string => { const m = cn.match(/^(?:高|初|小?)([一二三四五六]+)/); return m ? m[0] : cn; };
+      // 年级名从班级名里剥出来：支持 七年级…九年级 / 高一…高三 / 初一…初三。
+      // 旧正则只认「一二三四五六」，八年级会被整体当成年级名（曾因此建出「八年级01班」这种年级）。
+      const parseGradeFromClass = (cn: string): string => {
+        const m = cn.match(/^(高[一二三]|初[一二三]|[一二三四五六七八九]年级)/);
+        return m ? m[1] : cn;
+      };
+      // 班级名去掉年级前缀：年级列写「八年级」、班级列写成「八年级01班」时，按「01班」归并，
+      // 否则同名班会在年级下重复建出「八年级01班」。
+      const stripGradePrefix = (cn: string, gradeName: string): string => {
+        if (!cn || !gradeName) return cn;
+        if (cn === gradeName) return cn;
+        return cn.startsWith(gradeName) ? (cn.slice(gradeName.length).trim() || cn) : cn;
+      };
       let currentGradeName = "", currentClassName = "";
+
+      // 年级/班级去重：同名年级、同年级下同名班级只保留一条。
+      // 旧实现只查「未归档」，同名年级一旦被归档就会再建一条，于是年级列表里堆出
+      // 「八年级」「八年级01班」「801」等多个同名/近名条目，学生在哪个班里都看不全。
+      // 现在：优先复用未归档记录；只有归档记录时恢复它；确实没有才新建。
+      const ensureGradeAndClass = async (tx: any, gradeName: string, className: string): Promise<{ classId: number }> => {
+        let grade = await tx.get("SELECT id FROM grades WHERE name = ? AND archived_at IS NULL ORDER BY id LIMIT 1", gradeName) as { id: number } | null;
+        if (!grade) {
+          const retired = await tx.get("SELECT id FROM grades WHERE name = ? ORDER BY id LIMIT 1", gradeName) as { id: number } | null;
+          if (retired) { await tx.run("UPDATE grades SET archived_at = NULL WHERE id = ?", retired.id); grade = retired; }
+          else { const gr = await tx.run("INSERT INTO grades (name) VALUES (?)", gradeName); grade = { id: gr.lastInsertRowid }; }
+        }
+        let cls = await tx.get("SELECT id FROM classes WHERE grade_id = ? AND name = ? AND archived_at IS NULL ORDER BY id LIMIT 1", grade.id, className) as { id: number } | null;
+        if (!cls) {
+          const retiredCls = await tx.get("SELECT id FROM classes WHERE grade_id = ? AND name = ? ORDER BY id LIMIT 1", grade.id, className) as { id: number } | null;
+          if (retiredCls) { await tx.run("UPDATE classes SET archived_at = NULL WHERE id = ?", retiredCls.id); cls = retiredCls; }
+          else { const cr = await tx.run("INSERT INTO classes (grade_id, name) VALUES (?, ?)", grade.id, className); cls = { id: cr.lastInsertRowid }; }
+        }
+        return { classId: cls.id };
+      };
 
       for (const row of dataRows) {
         try {
@@ -280,7 +312,8 @@ export class UserRepository {
           if (hasSeparateGrade) { rawGradeName = (row[gradeIdx] ?? "").trim(); if (rawGradeName && rawGradeName !== currentGradeName) { currentGradeName = rawGradeName; if (!rawClassName) currentClassName = ""; } }
           else { rawGradeName = parseGradeFromClass(rawClassName); if (rawGradeName && rawGradeName !== currentGradeName) currentGradeName = rawGradeName; }
           if (rawClassName) currentClassName = rawClassName;
-          const gradeName = currentGradeName, className = currentClassName;
+          const gradeName = currentGradeName;
+          const className = stripGradePrefix(currentClassName, gradeName);
           const studentNumber = (row[numberIdx] ?? "").trim(), studentName = (row[nameIdx] ?? "").trim();
           if (!studentNumber && !studentName) continue;
           if (!studentNumber || !studentName) { result.students.errors.push({ row, message: "缺少学号/姓名" }); continue; }
@@ -291,19 +324,16 @@ export class UserRepository {
           if (existingStudent) {
             if (existingStudent.role_id !== 3) { result.students.skipped++; result.students.errors.push({ row, message: "学号已被非学生账号占用" }); continue; }
             await this.db.transaction(async (tx) => {
-              let grade = await tx.get("SELECT id FROM grades WHERE name = ? AND archived_at IS NULL", gradeName) as { id: number } | null;
-              if (!grade) { const gr = await tx.run("INSERT INTO grades (name) VALUES (?)", gradeName); grade = { id: gr.lastInsertRowid }; }
-              let cls = await tx.get("SELECT id FROM classes WHERE grade_id = ? AND name = ? AND archived_at IS NULL", grade.id, className) as { id: number } | null;
-              if (!cls) { const cr = await tx.run("INSERT INTO classes (grade_id, name) VALUES (?, ?)", grade.id, className); cls = { id: cr.lastInsertRowid }; }
+              const { classId } = await ensureGradeAndClass(tx, gradeName, className);
               await tx.run("UPDATE users SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND role_id = 3", studentName, existingStudent.id);
               // B12（评审修订）：重导入按花名册**纯增量**补班级关联（INSERT IGNORE）。
               // 多班在读成员是合法状态（#308），此前「先清空当前归属再绑回花名册班级」
               // 会把学生同时就读的其他在读班当脏数据抹掉。新增关联即回溯考试归属（#347）：
               // 学生从此在该班统计，历史考试一并跟随；真正离开原班走 removeStudent/moveStudent。
               const linkSql = buildInsertIgnore(tx.dialect, "class_students", ["class_id", "student_id"]);
-              const isNewLink = !await tx.get("SELECT 1 FROM class_students WHERE class_id = ? AND student_id = ?", cls.id, existingStudent.id);
+              const isNewLink = !await tx.get("SELECT 1 FROM class_students WHERE class_id = ? AND student_id = ?", classId, existingStudent.id);
               if (isNewLink) await preserveStudentExamHistory(tx, existingStudent.id);
-              await tx.run(linkSql, cls.id, existingStudent.id);
+              await tx.run(linkSql, classId, existingStudent.id);
               if (isNewLink) await reanchorStudentExamClasses(tx, existingStudent.id);
             });
             analysisCache.clear();
@@ -314,13 +344,10 @@ export class UserRepository {
           const hash = await hashPassword(password);
 
           await this.db.transaction(async (tx) => {
-            let grade = await tx.get("SELECT id FROM grades WHERE name = ? AND archived_at IS NULL", gradeName) as { id: number } | null;
-            if (!grade) { const gr = await tx.run("INSERT INTO grades (name) VALUES (?)", gradeName); grade = { id: gr.lastInsertRowid }; }
-            let cls = await tx.get("SELECT id FROM classes WHERE grade_id = ? AND name = ? AND archived_at IS NULL", grade.id, className) as { id: number } | null;
-            if (!cls) { const cr = await tx.run("INSERT INTO classes (grade_id, name) VALUES (?, ?)", grade.id, className); cls = { id: cr.lastInsertRowid }; }
+            const { classId } = await ensureGradeAndClass(tx, gradeName, className);
             const ins = await tx.run("INSERT INTO users (username, password_hash, name, role_id, student_number, initial_password) VALUES (?, ?, ?, 3, ?, ?)", username, hash, studentName, studentNumber, encryptField(password));
             const linkSql = buildInsertIgnore(tx.dialect, "class_students", ["class_id", "student_id"]);
-            await tx.run(linkSql, cls.id, ins.lastInsertRowid);
+            await tx.run(linkSql, classId, ins.lastInsertRowid);
           });
           result.students.created++;
         } catch (err) { result.students.errors.push({ row, message: err instanceof Error ? err.message : String(err) }); }

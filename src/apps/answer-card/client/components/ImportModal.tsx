@@ -29,6 +29,7 @@ interface ImportModalProps {
 export function ImportModal({ title, csvType, onImport, onClose }: ImportModalProps) {
   const [importText, setImportText] = useState("");
   const [preview, setPreview] = useState<string[][]>([]);
+  const [previewHeader, setPreviewHeader] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -40,16 +41,22 @@ export function ImportModal({ title, csvType, onImport, onClose }: ImportModalPr
       if (parsed.error) {
         setError(parsed.error);
         setPreview([]);
+        setPreviewHeader([]);
       } else if (parsed.type !== csvType) {
         setError(`文件类型不匹配：预期${csvType === "student" ? "学生" : "教师"}CSV，检测为${parsed.type}`);
         setPreview([]);
+        setPreviewHeader([]);
       } else {
         setError("");
         setPreview(parsed.rows.filter((r) => r.some((c) => c.trim())));
+        // 预览按**文件自身的表头**列出，不再固定「班级/学号/姓名」三列：
+        // 年级,班级,学号,姓名 这种四列模板过去会把「年级」顶到第一列显示成班级，看起来像没识别。
+        setPreviewHeader(parsed.header ?? []);
       }
     } catch {
       setError("CSV 解析失败");
       setPreview([]);
+      setPreviewHeader([]);
     }
   }
 
@@ -92,16 +99,18 @@ export function ImportModal({ title, csvType, onImport, onClose }: ImportModalPr
   }
 
   const hint = csvType === "student"
-    ? "格式：班级(几年几班),学号,姓名（可含表头）。账号自动生成为 P+学号，初始密码由系统随机生成，可在「导出账密」中查看。"
+    ? "格式：年级,班级,学号,姓名（可含表头）。年级与班级分开写，例如「八年级」「01班」；班级写成「八年级01班」也会自动归到八年级的 01班。账号自动生成为 P+学号，初始密码由系统随机生成，可在「导出账密」中查看。"
     : "格式：科目,姓名（可含表头）。账号自动生成 T+6位随机数，密码为6位随机数字。";
 
   const placeholder = csvType === "student"
-    ? "班级,学号,姓名\n高一1班,24101,张三\n高一2班,24201,李四"
+    ? "年级,班级,学号,姓名\n八年级,01班,26001,张三\n八年级,01班,26002,李四"
     : "科目,姓名\n物理,王建国\n数学,李芳";
 
-  const previewCols = csvType === "student"
-    ? ["班级", "学号", "姓名"]
+  const defaultPreviewCols = csvType === "student"
+    ? ["年级", "班级", "学号", "姓名"]
     : ["科目", "姓名"];
+  // 表头能读出来就用文件自己的列名，最多展示 6 列（导出文件含账号/密码列）
+  const previewCols = previewHeader.length > 0 ? previewHeader.slice(0, 6) : defaultPreviewCols;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>

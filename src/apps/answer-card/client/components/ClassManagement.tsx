@@ -605,7 +605,7 @@ export function ClassManagement() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: newStudentNumber.trim(),
+          username: `P${newStudentNumber.trim()}`,
           name: newStudentName.trim(),
           role: "student",
           student_number: newStudentNumber.trim()
@@ -636,21 +636,34 @@ export function ClassManagement() {
     setBusy(true);
     setError("");
     try {
-      await fetchJson("/api/users", {
+      const created = await fetchJson<{ id: number }>("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: newStudentNumber.trim(),
+          // 账号规则与批量导入保持一致（P+学号）。此前这里直接拿学号当账号，
+          // 同一名学生可能被建成「26001」和「P26001」两个账号，也容易被手误成「p2600100」。
+          username: `P${newStudentNumber.trim()}`,
           name: newStudentName.trim(),
           role: "student",
           student_number: newStudentNumber.trim()
         })
       });
+      // 有选中班级就顺手加入：否则学生只建在账号表里，班级花名册上永远看不到，
+      // 用起来就像「保存了但没保存」。
+      if (selectedClassId && created?.id) {
+        await fetchJson(`/api/classes/${selectedClassId}/students`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ studentId: created.id })
+        });
+      }
       await loadGrades();
       if (selectedGradeId) await loadClasses(selectedGradeId);
       if (selectedClassId) await loadRoster(selectedClassId);
+      const createdName = newStudentName.trim();
       setNewStudentName("");
       setNewStudentNumber("");
+      if (!selectedClassId) setError(`已创建学生「${createdName}」，但当前没有选中班级，学生不会出现在任何花名册里，请先选择班级再加入。`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建学生失败");
     } finally {
@@ -668,7 +681,7 @@ export function ClassManagement() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: newStudentNumber.trim(),
+          username: `P${newStudentNumber.trim()}`,
           name: newStudentName.trim(),
           role: "student",
           student_number: newStudentNumber.trim()

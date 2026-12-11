@@ -48,9 +48,13 @@ export function detectAndParse(text: string): ParsedCsvResult {
 
   const header = rows[0].map((c) => c.toLowerCase().replace(/[_\s]+/g, ""));
   const hasClass = header.some((h) => /班级|class/.test(h));
+  const hasGrade = header.some((h) => /年级|grade/.test(h));
   const hasSubject = header.some((h) => /科目|subject/.test(h));
 
-  if (hasClass) {
+  // 年级,班级,学号,姓名 与 班级,学号,姓名 都按学生表处理：
+  // 只写「年级」不写「班级」的表也放进来，由服务端给出「表头不完整」的明确提示，
+  // 而不是在这里先报「无法识别 CSV 类型」让老师猜。
+  if (hasClass || hasGrade) {
     return { type: "student", header: rows[0], rows: rows.slice(1) };
   }
   if (hasSubject && !hasClass) {
@@ -98,17 +102,17 @@ async function readExcelFile(file: File): Promise<string> {
   return XLSX.utils.sheet_to_csv(sheet, { FS: ",", RS: "\n", blankrows: false });
 }
 
-/** 生成学生模板 Excel (.xlsx) Blob */
+/** 生成学生模板 Excel (.xlsx) Blob —— 与「导出学生」表头保持一致的年级/班级分列格式 */
 export async function generateStudentTemplate(): Promise<Blob> {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const data = [
-    { "班级": "高一1班", "学号": "24101", "姓名": "张三" },
-    { "班级": "高一2班", "学号": "24201", "姓名": "李四" }
+    { "年级": "八年级", "班级": "01班", "学号": "26001", "姓名": "张三" },
+    { "年级": "八年级", "班级": "01班", "学号": "26002", "姓名": "李四" }
   ];
   const ws = XLSX.utils.json_to_sheet(data);
   ws["!cols"] = [
-    { wch: 14 }, { wch: 14 }, { wch: 10 }
+    { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 10 }
   ];
   XLSX.utils.book_append_sheet(wb, ws, "学生导入模板");
   const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" });
