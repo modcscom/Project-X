@@ -644,6 +644,8 @@ const BLANK_ROW_GAP_Y = 5;
 const BLANK_ANNOTATION_CHAR_WIDTH = 2.2;
 const BLANK_ANNOTATION_LINE_HEIGHT = 3.4;
 const BLANK_ANNOTATION_GAP_Y = 1.5;
+/** 解答题块多列排版（block.columns）的列间距（mm） */
+const SUBJECTIVE_COLUMN_GAP = 4;
 const BLANK_IMAGE_GAP_Y = 2;
 const ESSAY_DEFAULT_CELL_MM = 7;
 const ESSAY_DEFAULT_LINE_COLOR = "#222";
@@ -752,6 +754,16 @@ function blankQuestionFitsColumn(question: SubjectiveQuestion, columnW: number, 
   const needed =
     BLANK_NUMBER_WIDTH + labelWidth + annoWidth + minLineWidth + BLANK_INNER_GAP_X * Math.max(0, blankCount - 1) + 2;
   return needed <= columnW;
+}
+
+/**
+ * 解答题块的「每行小题数」：1（整行）/ 2（半幅）/ 3（三分之一幅），上限 3。
+ * 越界、非数字、历史卡片一律按 1，保证老数据排版完全不变。
+ */
+function subjectiveBlockColumns(block: SubjectiveBlock): number {
+  const raw = Number((block as { columns?: number }).columns ?? 1);
+  if (!Number.isFinite(raw)) return 1;
+  return Math.max(1, Math.min(3, Math.round(raw)));
 }
 
 function blankBlockColumnCount(questions: SubjectiveQuestion[]): number {
@@ -949,11 +961,11 @@ function answerBlankLinesHeight(question: SubjectiveQuestion): number {
   return bottom + 8;
 }
 
-function subjectiveQuestionHeight(question: SubjectiveQuestion): number {
+function subjectiveQuestionHeight(question: SubjectiveQuestion, columnWidth = BODY_WIDTH): number {
   const scoreHeader = activeLayoutVersion === 1 && question.style === "manual_score_grid" ? 11 : 0;
   const blanksHeight = question.kind === "blank" ? answerBlankLinesHeight(question) : 0;
   const imageHeight = (question.images ?? []).reduce((sum, image) => sum + image.heightMm + 3, 0);
-  const annotationHeight = answerAnnotationHeight(question);
+  const annotationHeight = answerAnnotationHeight(question, columnWidth);
   const fixedLinesHeight = fixedAnswerLinesHeight(question);
   return Math.max(
     question.minHeightMm,
@@ -981,9 +993,9 @@ function fixedAnswerLinesHeight(question: SubjectiveQuestion): number {
 }
 
 /** 注记文字（横线上方说明）占用的高度：行数按整幅栏宽估算，与 addSubjectiveQuestion 的排布一致。 */
-function answerAnnotationHeight(question: SubjectiveQuestion): number {
+function answerAnnotationHeight(question: SubjectiveQuestion, columnWidth = BODY_WIDTH): number {
   if (!question.annotation?.trim()) return 0;
-  const lines = wrapAnnotationLines(question.annotation, Math.max(8, BODY_WIDTH - 12));
+  const lines = wrapAnnotationLines(question.annotation, Math.max(8, columnWidth - 12));
   if (lines.length === 0) return 0;
   return lines.length * BLANK_ANNOTATION_LINE_HEIGHT + BLANK_ANNOTATION_GAP_Y;
 }
@@ -1007,14 +1019,19 @@ function addSubjectiveQuestion(
   block: SubjectiveBlock,
   question: SubjectiveQuestion,
   blockTitle: string,
-  y: number
+  y: number,
+  columnRect?: Rect
 ): number {
-  const questionHeight = subjectiveQuestionHeight(question);
+  const questionHeight = subjectiveQuestionHeight(question, columnRect?.width ?? BODY_WIDTH);
   const titleH = blockTitle ? titleHeight() : 0;
   const height = activeLayoutVersion >= 2 ? questionHeight + titleH : questionHeight;
-  const blockRect = rect(MARGIN_X, y, BODY_WIDTH, height);
+  // 多列排版（block.columns > 1）时由调用方传入本小题的列矩形；
+  // 单列时保持原行为：整个版心宽。
+  const colX = columnRect?.x ?? MARGIN_X;
+  const colW = columnRect?.width ?? BODY_WIDTH;
+  const blockRect = rect(colX, y, colW, height);
   const questionY = y + titleH;
-  const questionRect = rect(MARGIN_X, questionY, BODY_WIDTH, activeLayoutVersion >= 2 ? questionHeight : height - titleH);
+  const questionRect = rect(colX, questionY, colW, activeLayoutVersion >= 2 ? questionHeight : height - titleH);
   const scoreHeaderH = activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : (question.style === "manual_score_grid" ? V1_SCORE_HEADER_HEIGHT : 0);
   const contentRect = rect(
     questionRect.x,
@@ -1030,22 +1047,22 @@ function addSubjectiveQuestion(
   const images: Array<{ assetId: string; originalName?: string; rect: Rect }> = [];
 
   if (question.style === "manual_score_grid" && question.scoreGrid?.enabled !== false) {
-    scoreCells.push(...addManualScoreCells(page, block, question, questionRect.y + (activeLayoutVersion >= 2 ? 1 : 1.6), MARGIN_X + BODY_WIDTH));
+    scoreCells.push(...addManualScoreCells(page, block, question, questionRect.y + (activeLayoutVersion >= 2 ? 1 : 1.6), questionRect.x + questionRect.width));
   }
 
   // 横线上方的注记文字（问题反馈 2026-09-23 第 3 条）：
   // 解答题/作文块此前没有注记入口，这里与填空题一致地排在作答区上方，并按占用高度下移作答区。
-  const annotationOffset = answerAnnotationHeight(question);
+  const annotationOffset = answerAnnotationHeight(question, questionRect.width);
   const hasV2ScoreHeader = activeLayoutVersion >= 2 && question.style === "manual_score_grid" && scoreCells.length > 0;
   const annotationTopY = activeLayoutVersion >= 2
     ? questionRect.y + (hasV2ScoreHeader ? 14 : 10)
     : contentRect.y + 12;
   const annotationLines: Array<{ text: string; rect: Rect; runs?: RichTextRun[] }> = [];
   if (question.annotation?.trim()) {
-    wrapAnnotationLines(question.annotation, Math.max(8, BODY_WIDTH - 12)).forEach((line, index) => {
+    wrapAnnotationLines(question.annotation, Math.max(8, questionRect.width - 12)).forEach((line, index) => {
       annotationLines.push({
         text: line.text,
-        rect: rect(MARGIN_X + 6, annotationTopY + index * BLANK_ANNOTATION_LINE_HEIGHT, BODY_WIDTH - 12, BLANK_ANNOTATION_LINE_HEIGHT),
+        rect: rect(questionRect.x + 6, annotationTopY + index * BLANK_ANNOTATION_LINE_HEIGHT, Math.max(8, questionRect.width - 12), BLANK_ANNOTATION_LINE_HEIGHT),
         runs: line.runs
       });
     });
@@ -1083,7 +1100,7 @@ function addSubjectiveQuestion(
 
   let imageY = contentRect.y + 12 + annotationOffset;
   for (const image of question.images ?? []) {
-    const maxImageWidth = Math.max(10, BODY_WIDTH - 12);
+    const maxImageWidth = Math.max(10, questionRect.width - 12);
     const scale = image.widthMm > maxImageWidth ? maxImageWidth / image.widthMm : 1;
     const imageWidth = image.widthMm * scale;
     const imageHeight = image.heightMm * scale;
@@ -1092,10 +1109,10 @@ function addSubjectiveQuestion(
     }
     const x =
       image.align === "center"
-        ? MARGIN_X + (BODY_WIDTH - imageWidth) / 2
+        ? questionRect.x + (questionRect.width - imageWidth) / 2
         : image.align === "right"
-          ? MARGIN_X + BODY_WIDTH - imageWidth - 4
-          : MARGIN_X + 6;
+          ? questionRect.x + questionRect.width - imageWidth - 4
+          : questionRect.x + 6;
     const imageRect = rect(x, imageY, imageWidth, imageHeight);
     images.push({ assetId: image.assetId, originalName: image.originalName, rect: imageRect });
     page.elements.push({
@@ -1519,19 +1536,49 @@ function layoutSubjectiveBlock(
     return;
   }
 
-  let firstQuestion = true;
+  const columns = subjectiveBlockColumns(block);
 
-  for (const question of block.questions) {
-    const title = firstQuestion ? block.title : "";
-    const height = subjectiveQuestionHeight(question) + (title ? titleHeight() : 0);
+  if (columns <= 1) {
+    let firstQuestion = true;
 
-    ensureSpace(height);
-    if (height > availableHeight(getY()) && getPage().blocks.length > 0) {
+    for (const question of block.questions) {
+      const title = firstQuestion ? block.title : "";
+      const height = subjectiveQuestionHeight(question) + (title ? titleHeight() : 0);
+
+      ensureSpace(height);
+      if (height > availableHeight(getY()) && getPage().blocks.length > 0) {
+        nextPanel();
+      }
+
+      const nextY = addSubjectiveQuestion(getPage(), block, question, title, getY());
+      setY(nextY);
+      firstQuestion = false;
+    }
+    return;
+  }
+
+  // 多列排版：一行放 columns 个小题，行高取该行最高者，行内每个小题仍各自成段，
+  // 这样扫描切块、批改分配看到的还是「一题一块」，只是版面上并排。
+  const colW = (BODY_WIDTH - SUBJECTIVE_COLUMN_GAP * (columns - 1)) / columns;
+  let firstRow = true;
+
+  for (let start = 0; start < block.questions.length; start += columns) {
+    const rowQuestions = block.questions.slice(start, start + columns);
+    const title = firstRow ? block.title : "";
+    const titleH = title ? titleHeight() : 0;
+    const rowHeight = Math.max(...rowQuestions.map((item) => subjectiveQuestionHeight(item, colW))) + titleH;
+
+    ensureSpace(rowHeight);
+    if (rowHeight > availableHeight(getY()) && getPage().blocks.length > 0) {
       nextPanel();
     }
 
-    const nextY = addSubjectiveQuestion(getPage(), block, question, title, getY());
-    setY(nextY);
-    firstQuestion = false;
+    const rowY = getY();
+    rowQuestions.forEach((question, index) => {
+      const x = MARGIN_X + index * (colW + SUBJECTIVE_COLUMN_GAP);
+      addSubjectiveQuestion(getPage(), block, question, index === 0 ? title : "", rowY, rect(x, rowY, colW, rowHeight));
+    });
+    setY(rowY + rowHeight + 4);
+    firstRow = false;
   }
 }

@@ -256,6 +256,13 @@ function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: 
   return base;
 }
 
+function normalizeBlockColumns(value: unknown): number | undefined {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return undefined;
+  const clamped = Math.max(1, Math.min(3, Math.trunc(numeric)));
+  return clamped > 1 ? clamped : undefined;
+}
+
 function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
   const examDate = fieldValue((card as any).examDate ?? card.examDate).trim();
   const paperSize = card.paper?.size === "A3" ? "A3" : "A4";
@@ -274,6 +281,8 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
       if (block.type === "subjective" && Array.isArray((block as any).questions)) {
         return {
           ...block,
+          // 每行小题数：只允许 1/2/3，越界或脏数据一律落回 1（等于旧行为）。
+          columns: normalizeBlockColumns((block as any).columns),
           questions: (block as any).questions.map((q: any) => {
             const normalized = {
               ...q,

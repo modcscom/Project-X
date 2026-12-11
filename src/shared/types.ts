@@ -147,6 +147,12 @@ export type SubjectiveBlock = {
   title: string;
   /** 用户手动改过标题：置 true 后 autoNameBlocks 不再覆盖 */
   titleLocked?: boolean;
+  /**
+   * 块内「每行排几个小题」（1 = 整行，2 = 半幅，3 = 三分之一幅）。
+   * 仅对解答题类块生效；填空题块由自己的列数算法决定，作文块恒为 1。
+   * 缺省 / 非法值一律按 1 处理，保证老卡片行为不变。
+   */
+  columns?: number;
   questions: SubjectiveQuestion[];
 };
 

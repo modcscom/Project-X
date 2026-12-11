@@ -608,6 +608,28 @@ export function SubjectiveEditor({
             })}
           />
         </Field>
+        {!isFillBlankBlock && !isEssayBlock && (
+          <div className="flex flex-col gap-1">
+            <Field label="每行小题数">
+              <Select
+                value={String(block.columns && block.columns > 1 ? block.columns : 1)}
+                onValueChange={(value) => onChange((draft) => {
+                  if (draft.type !== "subjective") return;
+                  const columns = Number(value);
+                  draft.columns = columns > 1 ? columns : undefined;
+                })}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1">1 题（整行，默认）</SelectItem>
+                  <SelectItem value="2">2 题并排（半幅）</SelectItem>
+                  <SelectItem value="3">3 题并排（约三分之一幅）</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <p className="text-xs text-muted-foreground">并排后每题的答题区变窄，横线与图片按列宽自动收缩，行高压齐该行最高者。</p>
+          </div>
+        )}
         {isFillBlankBlock && (
           <>
             <Field label="填空题块满分">

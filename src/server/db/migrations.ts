@@ -1426,6 +1426,18 @@ MIGRATIONS.push({ version: 71, name: "invalidate-unverified-crop-revisions", up(
   db.exec("UPDATE answer_block_crops SET correction_revision = NULL WHERE correction_revision IS NOT NULL");
 } });
 
+/**
+ * 迁移 72：解答题块「每行小题数」。
+ *
+ * 此前解答题块内每个小题固定占满整个版心、纵向堆叠，一张 A4 正反面常常放不下
+ * 21 题规模的整卷（物理、化学、政史等科目尤其明显）。新增 subjective_blocks.layout_columns
+ * 记录 1/2/3 列，排版层据此把小题并排。
+ * 存量块一律取默认 1，老卡打印效果与升级前完全一致。
+ */
+MIGRATIONS.push({ version: 72, name: "subjective-block-layout-columns", up(db) {
+  addColumnIfMissing(db, "subjective_blocks", "layout_columns", "INTEGER DEFAULT 1");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

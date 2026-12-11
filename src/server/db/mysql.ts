@@ -1287,6 +1287,11 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "UPDATE answer_block_crops SET correction_revision = NULL WHERE correction_revision IS NOT NULL",
   ] });
 
+  // v72: 解答题块「每行小题数」（与 SQLite v72 对齐），存量块默认 1 列。
+  mariadbMigrations.push({ version: 72, name: "subjective-block-layout-columns", sqls: [
+    "ALTER TABLE subjective_blocks ADD COLUMN layout_columns INT NOT NULL DEFAULT 1",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

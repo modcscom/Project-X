@@ -211,9 +211,10 @@ export class CardRepository {
   }
 
   private async insertSubjectiveBlock(block: any, cardId: string, sortOrder: number, tx: DbAdapter): Promise<void> {
+    const columns = Math.max(1, Math.min(3, Number(block.columns ?? 1) || 1));
     await tx.run(
-      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked) VALUES (?, ?, ?, ?, ?, ?)`,
-      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0
+      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns
     );
 
     if (block.questions) {
@@ -325,7 +326,12 @@ export class CardRepository {
       }));
       persistedBlocks.push({
         sortOrder: Number(b.sort_order ?? 0),
-        block: { id: b.id, type: "subjective", blockKind: b.block_kind ?? (String(b.title ?? "").includes("填空") ? "fill_blank" : "answer"), title: b.title, titleLocked: b.title_locked === 1, questions: questionsWithImages } as any
+        block: {
+          id: b.id, type: "subjective", blockKind: b.block_kind ?? (String(b.title ?? "").includes("填空") ? "fill_blank" : "answer"),
+          title: b.title, titleLocked: b.title_locked === 1,
+          columns: Number(b.layout_columns ?? 1) > 1 ? Number(b.layout_columns) : undefined,
+          questions: questionsWithImages
+        } as any
       });
     }
 
