@@ -207,7 +207,7 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     { label: "班级", flag: info.showClass !== false },
     { label: "考号", flag: showExamNumber }
   ];
-  if (showSeat && !showExamNumber) textFields.push({ label: "座位号", flag: true });
+  if (showSeat && (!showExamNumber || !showStudentNumber)) textFields.push({ label: "座位号", flag: true });
   const enabledFields = textFields.filter((field) => field.flag);
   // 学生信息行：行距 7.5mm（原 12mm 时 4 行要 50mm 以上，一行题都没地方排）
   const STUDENT_ROW_GAP = 7.5;
@@ -228,7 +228,40 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   // 填涂号区需要 7 + rowCount*rowH（保底 29mm）；信息区按字段行数/注意事项自适应
   const digitAreaHeight = showStudentNumber ? Math.max(29, 7 + rowCount * rowH) : 0;
   const fieldRows: StudentAreaLayout["fieldRows"] = [];
-  enabledFields.forEach((field, index) => {
+  // 不填涂学号时右半边整行都空着：把「学校 姓名 班级 考号」横向排成一行，只占约 11mm 高
+  const inlineInfo = !showStudentNumber && enabledFields.length > 0;
+  if (inlineInfo) {
+    const inlineGap = 7;
+    const n = enabledFields.length;
+    const itemW = (BODY_WIDTH - inlineGap * (n - 1)) / n;
+    const labelY = y + 3.4;
+    const lineY = y + 7.2;
+    enabledFields.forEach((field, index) => {
+      const x0 = MARGIN_X + index * (itemW + inlineGap);
+      const label = `${field.label}：`;
+      // 9pt 中文约 3.2mm/字，标签最多吃掉项宽的 60%
+      const labelW = Math.min(itemW * 0.6, [...label].length * 3.2);
+      const row: StudentAreaLayout["fieldRows"][number] = {
+        label,
+        labelX: x0,
+        labelY,
+        lineX1: x0 + labelW + 0.8,
+        lineX2: x0 + itemW,
+        lineY
+      };
+      if (field.label === "座位号") {
+        // 横向时座位号只放两个小方格（不给整条下划线）
+        row.lineX1 = row.lineX2 = x0 + labelW + 0.8;
+        row.boxes = [0, 1].map((slot) => {
+          const boxW = Math.min(SEAT_BOX_W, Math.max(4.2, (itemW - labelW - 1) / 2 - 0.8));
+          const boxX = x0 + labelW + 1 + slot * (boxW + SEAT_BOX_GAP);
+          return rect(boxX, lineY - SEAT_BOX_H + 0.6, boxW, SEAT_BOX_H);
+        });
+      }
+      fieldRows.push(row);
+    });
+  } else {
+    enabledFields.forEach((field, index) => {
     const labelY = y + STUDENT_LABEL_INSET + index * STUDENT_ROW_GAP;
     const lineY = y + STUDENT_LINE_INSET + index * STUDENT_ROW_GAP;
     const row: StudentAreaLayout["fieldRows"][number] = {
@@ -253,14 +286,18 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
         return rect(boxX, lineY - SEAT_BOX_H + 0.8, SEAT_BOX_W, SEAT_BOX_H);
       });
     }
-    fieldRows.push(row);
-  });
-  const fieldsBottom =
-    enabledFields.length > 0 ? y + STUDENT_LINE_INSET + (enabledFields.length - 1) * STUDENT_ROW_GAP : y + 10;
-  const notesY = fieldsBottom + 4;
+      fieldRows.push(row);
+    });
+  }
+  const fieldsBottom = inlineInfo
+    ? y + 10.2
+    : enabledFields.length > 0
+      ? y + STUDENT_LINE_INSET + (enabledFields.length - 1) * STUDENT_ROW_GAP
+      : y + 10;
+  const notesY = fieldsBottom + (inlineInfo ? 2 : 4);
   const notesBottom =
     showNotes && notesLines.length > 0 ? notesY + notesLines.length * notesLineH : fieldsBottom + 2.5;
-  const infoAreaHeight = Math.max(29, notesBottom - y);
+  const infoAreaHeight = Math.max(inlineInfo ? 12.5 : 29, notesBottom - y);
   const areaHeight = Math.max(digitAreaHeight, infoAreaHeight);
   const infoRect = rect(MARGIN_X, y, infoWidth, areaHeight);
   // 关闭学号填涂区时 digitRect 宽度置 0（firstBodyY 据此跳过），并清空涂写格
@@ -312,7 +349,8 @@ function bodyBottom(): number {
 }
 
 function titleHeight(): number {
-  return 8;
+  // 大题标题只占 6mm（10pt 字高约 3.5mm），原来 8mm 会在标题与框之间白出一条
+  return 6;
 }
 
 function objectiveArrangementMode(questions: ObjectiveQuestionDefinition[]): ObjectiveArrangementMode {
@@ -688,8 +726,8 @@ const BLANK_ANNOTATION_LINE_HEIGHT = 3.4;
 const BLANK_ANNOTATION_GAP_Y = 1.5;
 /** 解答题块多列排版（block.columns）的列间距（mm） */
 const SUBJECTIVE_COLUMN_GAP = 4;
-/** 大题与大题之间的垂直间距（mm）：标题本来就自带上方留白，这里只留 2mm，去掉「每个大题上面一个空行」 */
-const BLOCK_GAP_AFTER = 2;
+/** 大题与大题之间的垂直间距（mm）：标题本来就自带上方留白，这里只留 1mm，做到紧贴上一块 */
+const BLOCK_GAP_AFTER = 1;
 const BLANK_IMAGE_GAP_Y = 2;
 /** 填空题「流式接排」：同一行内题与题之间的水平间隔（mm） */
 const BLANK_FLOW_ITEM_GAP_X = 6;
@@ -1638,7 +1676,7 @@ function firstBodyY(card: AnswerCard, page: PageLayout): number {
   const infoBottom = studentArea.infoRect.y + studentArea.infoRect.height;
   const digitBottom =
     studentArea.digitRect.width > 0 ? studentArea.digitRect.y + studentArea.digitRect.height : 0;
-  return Math.max(infoBottom, digitBottom) + 5;
+  return Math.max(infoBottom, digitBottom) + 2;
 }
 
 function nextPageY(): number {
