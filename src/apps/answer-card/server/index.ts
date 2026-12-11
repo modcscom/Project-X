@@ -252,7 +252,14 @@ function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: 
     showNotes: info?.showNotes ?? (paperSize === "A3"),
     notesText: typeof info?.notesText === "string" && info.notesText.length <= 1000
       ? info.notesText
-      : DEFAULT_STUDENT_INFO.notesText
+      : DEFAULT_STUDENT_INFO.notesText,
+    // 考号按格显示（默认按格，格数 1~16）与条码粘贴区
+    examNumberStyle: (info?.examNumberStyle === "line" ? "line" : "boxes") as "boxes" | "line",
+    examNumberDigits: clampInt(info?.examNumberDigits, 1, 16, 9),
+    barcodeEnabled: info?.barcodeEnabled === true,
+    barcodeLabel: typeof info?.barcodeLabel === "string" ? info.barcodeLabel.slice(0, 20) : undefined,
+    barcodeWidthMm: clampNumber(info?.barcodeWidthMm, 16, 90, 42),
+    barcodeHeightMm: clampNumber(info?.barcodeHeightMm, 8, 40, 18)
   };
   return base;
 }

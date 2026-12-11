@@ -232,7 +232,7 @@ function drawHeader(doc: PDFKit.PDFDocument, page: PageLayout) {
 
 function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   if (!page.studentArea) return;
-  const { infoRect, digitRect, digitCells, fieldRows, notesLines, notesY } = page.studentArea;
+  const { infoRect, digitRect, digitCells, digitLabelRect, barcodeRect, barcodeLabel, fieldRows, notesLines, notesY } = page.studentArea;
   drawRect(doc, infoRect, { stroke: "#333", lineWidth: 0.25 });
   fieldRows.forEach((row) => {
     drawText(doc, row.label, row.labelX, row.labelY, 9);
@@ -240,26 +240,50 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
     // 座位号：行内小标签 + 两个数字格（只有 2 位，贴在考号行右侧即可）
     if (row.seatLabel) drawText(doc, row.seatLabel.text, row.seatLabel.x, row.seatLabel.y, 9);
     (row.boxes ?? []).forEach((box) => drawRect(doc, box, { stroke: "#333", lineWidth: 0.2 }));
+    // 考号（准考证号）按格显示的一排方格
+    (row.idBoxes ?? []).forEach((box) => drawRect(doc, box, { stroke: "#333", lineWidth: 0.2 }));
   });
   if (notesLines && notesLines.length > 0 && notesY !== undefined) {
     notesLines.forEach((line, index) => {
       drawText(doc, line, infoRect.x + 5, notesY + index * 4.2, 7.5);
     });
   }
-  // 关闭学号填涂区（showStudentNumber=false）时不绘制涂写格
+  // 条码粘贴区：虚线框 + 居中提示文字（考务统一打印条码贴进来，扫描端仍按卡号/学号识别）
+  if (barcodeRect) {
+    doc.save();
+    doc.lineWidth(pt(0.2)).dash(1.4, { space: 1 });
+    doc.rect(pt(barcodeRect.x), pt(barcodeRect.y), pt(barcodeRect.width), pt(barcodeRect.height)).stroke("#333");
+    doc.undash();
+    doc.restore();
+    drawCenteredText(doc, barcodeLabel ?? "条码粘贴处", barcodeRect.x, barcodeRect.y + barcodeRect.height / 2 - 1.3, barcodeRect.width, 7.5);
+  }
+  // 关闭涂号区时不绘制涂写格（digitCells 为空）
   if (digitCells.length === 0) return;
   drawRect(doc, digitRect, { stroke: "#333", lineWidth: 0.25 });
-  drawCenteredText(doc, "填涂号区", digitRect.x, digitRect.y + 2, digitRect.width, 10);
+
+  // 左侧一列竖排「考号」：替代原来占顶部 7mm 的「填涂号区」标题
+  const labelColW = digitLabelRect?.width ?? 7;
+  if (digitLabelRect) {
+    const chars = [..."考号"];
+    const step = Math.min(5.4, Math.max(3.6, (digitLabelRect.height - 2) / chars.length));
+    let textY = digitLabelRect.y + (digitLabelRect.height - step * chars.length) / 2;
+    chars.forEach((char) => {
+      drawCenteredText(doc, char, digitLabelRect.x, textY + 1.1, digitLabelRect.width, 9);
+      textY += step;
+    });
+  }
 
   // 行分隔线按学号格的实际 y 画（学号行在框内垂直居中后不能再写死 7 + n*4.8）
   const rowTops = digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y);
   rowTops.forEach((rowTop) => {
-    doc.moveTo(pt(digitRect.x), pt(rowTop - 1)).lineTo(pt(digitRect.x + digitRect.width), pt(rowTop - 1)).stroke();
+    doc
+      .moveTo(pt(digitRect.x + labelColW), pt(rowTop - 1))
+      .lineTo(pt(digitRect.x + digitRect.width), pt(rowTop - 1))
+      .stroke();
   });
-  const separatorX = digitRect.x + 8.5;
   doc
-    .moveTo(pt(separatorX), pt(Math.min(...rowTops) - 1 || digitRect.y + 7))
-    .lineTo(pt(separatorX), pt(digitRect.y + digitRect.height))
+    .moveTo(pt(digitRect.x + labelColW), pt(Math.min(...rowTops) - 1 || digitRect.y))
+    .lineTo(pt(digitRect.x + labelColW), pt(digitRect.y + digitRect.height))
     .stroke();
 
   digitCells.forEach((cell) => {

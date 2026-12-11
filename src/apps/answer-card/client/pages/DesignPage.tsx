@@ -618,7 +618,8 @@ function BasicInfoPanel({
             ["showClass", "班级", true],
             ["showExamNumber", "考号", false],
             ["showSeat", "座位号", false],
-            ["showStudentNumber", "学号填涂区", true]
+            ["showStudentNumber", "学号填涂区", true],
+            ["barcodeEnabled", "条码粘贴处", false]
           ] as const).map(([key, label, defaultValue]) => (
             <label key={key} className="flex items-center gap-2 text-xs text-secondary-foreground">
               <input
@@ -631,7 +632,62 @@ function BasicInfoPanel({
               {label}
             </label>
           ))}
-          <p className="text-[11px] text-muted-foreground">勾选后按「学校 / 姓名 / 班级 / 考号 / 座位号」的顺序排，未勾的不占行。</p>
+          <p className="text-[11px] text-muted-foreground">勾选后按「学校 / 姓名 / 班级 / 考号 / 座位号」的顺序排，未勾的不占行。条码粘贴处画在填涂区右侧。</p>
+          {card.studentInfo.showExamNumber === true && (
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <Field label="考号显示">
+                <Select
+                  value={card.studentInfo.examNumberStyle ?? "boxes"}
+                  onValueChange={(value) => updateCard((d) => void (d.studentInfo.examNumberStyle = value as "boxes" | "line"))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="boxes">按格显示</SelectItem>
+                    <SelectItem value="line">整条横线</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="考号格数">
+                <Input
+                  type="number"
+                  min={1}
+                  max={16}
+                  disabled={(card.studentInfo.examNumberStyle ?? "boxes") === "line"}
+                  value={card.studentInfo.examNumberDigits ?? 9}
+                  onChange={(e) => updateCard((d) => void (d.studentInfo.examNumberDigits = Number(e.target.value) || 9))}
+                />
+              </Field>
+            </div>
+          )}
+          {card.studentInfo.barcodeEnabled === true && (
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <Field label="条码提示文字">
+                <Input
+                  value={card.studentInfo.barcodeLabel ?? ""}
+                  placeholder="条码粘贴处"
+                  onChange={(e) => updateCard((d) => void (d.studentInfo.barcodeLabel = e.target.value))}
+                />
+              </Field>
+              <Field label="条码区宽 / 高(mm)">
+                <div className="flex gap-1">
+                  <Input
+                    type="number"
+                    min={16}
+                    max={90}
+                    value={card.studentInfo.barcodeWidthMm ?? 42}
+                    onChange={(e) => updateCard((d) => void (d.studentInfo.barcodeWidthMm = Number(e.target.value) || 42))}
+                  />
+                  <Input
+                    type="number"
+                    min={8}
+                    max={40}
+                    value={card.studentInfo.barcodeHeightMm ?? 18}
+                    onChange={(e) => updateCard((d) => void (d.studentInfo.barcodeHeightMm = Number(e.target.value) || 18))}
+                  />
+                </div>
+              </Field>
+            </div>
+          )}
         </div>
         <Field label="答题卡面">
           <Select

@@ -192,13 +192,25 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const info = card.studentInfo;
   const rowCount = Math.max(1, info.studentNumberDigits);
   const rowH = 4.8;
-  // 学号填涂区开关：默认（未定义或 true）显示；关闭后不生成涂写格，
-  // 识别器对空 student_digits 返回 not_present 且不判失败（answer_recognition.cpp）
-  const showStudentNumber = info.showStudentNumber !== false;
+  // 身份信息载体：fill=涂考号 / barcode=条码粘贴处 / both / none。
+  // 未定义 markMode 时按复选框推断：条码开关 + 涂号开关（showStudentNumber 默认显示）。
+  const legacyFill = info.showStudentNumber !== false;
+  const barcodeOn = info.barcodeEnabled === true;
+  const markMode: "fill" | "barcode" | "both" | "none" =
+    info.markMode === "fill" || info.markMode === "barcode" || info.markMode === "both" || info.markMode === "none"
+      ? info.markMode
+      : barcodeOn
+        ? legacyFill
+          ? "both"
+          : "barcode"
+        : legacyFill
+          ? "fill"
+          : "none";
+  const showStudentNumber = markMode === "fill" || markMode === "both";
+  const showBarcode = markMode === "barcode" || markMode === "both";
   // 手写字段行：学校/姓名/班级/考号，按此顺序自上而下，行距 7.5mm 紧凑排。
-  // 学校默认关闭，开启后排在姓名之上；考号紧跟在班级下面。
-  // 座位号只有 2 位数字，跟在考号同一行右侧画两个小方格，不再单独占一行；
-  // 没开考号时才自己占一行（同样只画方格）。
+  // 学校、考号默认关闭（考号默认用涂号/条码，字段保留可随时打开）；座位号只有 2 位数字，
+  // 跟在考号同一行右侧画两个小方格，不再单独占一行；没开考号时才自己占一行（同样只画方格）。
   const showExamNumber = info.showExamNumber === true;
   const showSeat = info.showSeat === true;
   const textFields = [
@@ -207,8 +219,12 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     { label: "班级", flag: info.showClass !== false },
     { label: "考号", flag: showExamNumber }
   ];
-  if (showSeat && (!showExamNumber || !showStudentNumber)) textFields.push({ label: "座位号", flag: true });
+  // 座位号只有 2 位数字：有考号行时跟在考号同一行右侧画两个小方格，没有考号才自己占一行
+  if (showSeat && !showExamNumber) textFields.push({ label: "座位号", flag: true });
   const enabledFields = textFields.filter((field) => field.flag);
+  // 考号（准考证号）按格显示：默认按格，格数可调（1~16，默认 9 格）
+  const examNumberBoxes = info.examNumberStyle !== "line";
+  const examNumberDigits = Math.max(1, Math.min(16, Math.round(Number(info.examNumberDigits) || 9)));
   // 学生信息行：行距 7.5mm（原 12mm 时 4 行要 50mm 以上，一行题都没地方排）
   const STUDENT_ROW_GAP = 7.5;
   const STUDENT_LABEL_INSET = 5.6;
@@ -219,17 +235,18 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
 
   const showNotes = info.showNotes === true;
   const rawNotes = showNotes ? (info.notesText || DEFAULT_STUDENT_NOTES) : "";
-  // 关闭学号填涂区时右半边全空：信息栏直接拉满整行宽，字段下划线跟着变长
-  const infoWidth = showStudentNumber ? (IS_A3 ? 48 : 66) : BODY_WIDTH;
+  // 右侧既没涂号区也没条码区时整行都空着：信息栏拉满整行，字段改横排一行
+  const hasRightPane = showStudentNumber || showBarcode;
+  const infoWidth = hasRightPane ? (IS_A3 ? 48 : 66) : BODY_WIDTH;
   const notesInnerW = infoWidth - 14;
   const notesLines = showNotes ? wrapNotesLines(rawNotes, notesInnerW) : [];
   const notesLineH = 4.2;
 
-  // 填涂号区需要 7 + rowCount*rowH（保底 29mm）；信息区按字段行数/注意事项自适应
-  const digitAreaHeight = showStudentNumber ? Math.max(29, 7 + rowCount * rowH) : 0;
+  // 涂号区保底 29mm（5 行 × 4.8 加列标签）；信息区按字段行数/注意事项自适应
+  const digitAreaHeight = showStudentNumber ? Math.max(29, rowCount * rowH + 6) : 0;
   const fieldRows: StudentAreaLayout["fieldRows"] = [];
-  // 不填涂学号时右半边整行都空着：把「学校 姓名 班级 考号」横向排成一行，只占约 11mm 高
-  const inlineInfo = !showStudentNumber && enabledFields.length > 0;
+  // 右侧没有涂号/条码时横排：把「学校 姓名 班级 考号」横向排成一行，只占约 11mm 高
+  const inlineInfo = !hasRightPane && enabledFields.length > 0;
   if (inlineInfo) {
     const inlineGap = 7;
     const n = enabledFields.length;
@@ -258,6 +275,17 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
           return rect(boxX, lineY - SEAT_BOX_H + 0.6, boxW, SEAT_BOX_H);
         });
       }
+      if (field.label === "考号" && examNumberBoxes) {
+        // 考号按格显示：项内从标签后到项末均分若干小方格
+        const startX = x0 + labelW + 0.8;
+        const endX = x0 + itemW;
+        const gapX = 0.4;
+        const boxW = Math.max(1.9, Math.min(5.2, (endX - startX - gapX * (examNumberDigits - 1)) / examNumberDigits));
+        row.lineX1 = row.lineX2 = startX;
+        row.idBoxes = Array.from({ length: examNumberDigits }, (_, slot) =>
+          rect(startX + slot * (boxW + gapX), lineY - SEAT_BOX_H + 0.6, boxW, SEAT_BOX_H)
+        );
+      }
       fieldRows.push(row);
     });
   } else {
@@ -275,16 +303,28 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     // 座位号方格：贴在考号行下划线右侧（考号线缩短、右侧写「座号：」），或独立成行跟在标签后
     if ((field.label === "考号" && showSeat) || field.label === "座位号") {
       const shareRow = field.label === "考号";
-      // 9pt「座号：」约 9.5mm 宽，标签占 34~44，方格从 45 起，两格到 54.4mm（信息栏内宽 66mm）
-      const seatLabelX = MARGIN_X + (shareRow ? 34 : 31);
-      const boxesX = MARGIN_X + (shareRow ? 45 : 31);
-      if (shareRow) row.lineX2 = MARGIN_X + 32;
+      // 考号按格时格子会往右占，座号标签跟着右移到格子后面，避免压字；
+      // 9pt「座号：」约 9.5mm 宽，两格 11.6mm，信息栏内宽 66mm 刚好收在框内。
+      const seatLabelX = MARGIN_X + (shareRow ? (examNumberBoxes ? 42.5 : 34) : 31);
+      const boxesX = MARGIN_X + (shareRow ? (examNumberBoxes ? 51.5 : 45) : 31);
+      if (shareRow) row.lineX2 = MARGIN_X + (examNumberBoxes ? 41 : 32);
       else row.lineX2 = row.lineX1;
       row.seatLabel = { text: shareRow ? "座号：" : "", x: seatLabelX, y: labelY };
       row.boxes = [0, 1].map((slot) => {
         const boxX = boxesX + slot * (SEAT_BOX_W + SEAT_BOX_GAP);
         return rect(boxX, lineY - SEAT_BOX_H + 0.8, SEAT_BOX_W, SEAT_BOX_H);
       });
+    }
+    // 考号按格显示：占标签后到座号/框右缘之间的空间，格数可调
+    if (field.label === "考号" && examNumberBoxes) {
+      const startX = MARGIN_X + 18;
+      const endX = showSeat ? MARGIN_X + 41 : MARGIN_X + infoWidth - 9;
+      const gapX = 0.35;
+      const boxW = Math.max(1.8, Math.min(5.2, (endX - startX - gapX * (examNumberDigits - 1)) / examNumberDigits));
+      row.lineX1 = row.lineX2 = startX;
+      row.idBoxes = Array.from({ length: examNumberDigits }, (_, slot) =>
+        rect(startX + slot * (boxW + gapX), lineY - SEAT_BOX_H + 0.8, boxW, SEAT_BOX_H)
+      );
     }
       fieldRows.push(row);
     });
@@ -297,26 +337,36 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const notesY = fieldsBottom + (inlineInfo ? 2 : 4);
   const notesBottom =
     showNotes && notesLines.length > 0 ? notesY + notesLines.length * notesLineH : fieldsBottom + 2.5;
-  const infoAreaHeight = Math.max(inlineInfo ? 12.5 : 29, notesBottom - y);
+  // 只有条码、没有涂号区时，信息栏高度按「字段行高」与「条码高 + 上下余量」取大，不再固定 29mm
+  const barcodeMinHeight = showBarcode ? Math.min(info.barcodeHeightMm ?? 18, 40) + 4 : 0;
+  const infoAreaHeight = Math.max(
+    inlineInfo ? 12.5 : Math.max(showStudentNumber ? 29 : 14, barcodeMinHeight),
+    notesBottom - y
+  );
   const areaHeight = Math.max(digitAreaHeight, infoAreaHeight);
   const infoRect = rect(MARGIN_X, y, infoWidth, areaHeight);
-  // 关闭学号填涂区时 digitRect 宽度置 0（firstBodyY 据此跳过），并清空涂写格
-  const digitRect = rect(
-    MARGIN_X + infoWidth + 4,
-    y,
-    showStudentNumber ? BODY_WIDTH - infoWidth - 4 : 0,
-    areaHeight
-  );
+  // 右侧区：涂号区 + 条码区（可只开其一）。digitRect 宽 0 时 firstBodyY 会跳过涂号区。
+  const rightX = MARGIN_X + infoWidth + 4;
+  const rightW = BODY_WIDTH - infoWidth - 4;
+  const barcodeW = showBarcode
+    ? Math.max(16, Math.min(info.barcodeWidthMm ?? 42, showStudentNumber ? Math.max(16, rightW - 52) : rightW))
+    : 0;
+  const barcodeH = showBarcode ? Math.max(8, Math.min(info.barcodeHeightMm ?? 18, areaHeight - 2)) : 0;
+  const digitWidth = showStudentNumber ? Math.max(30, rightW - (showBarcode ? barcodeW + 3 : 0)) : 0;
+  const digitRect = rect(rightX, y, digitWidth, areaHeight);
+  const barcodeRect = showBarcode
+    ? rect(rightX + rightW - barcodeW, y + (areaHeight - barcodeH) / 2, barcodeW, barcodeH)
+    : undefined;
   const digitCells: StudentAreaLayout["digitCells"] = [];
   const cellW = 4.6;
   const cellH = 2.8;
-  const startX = digitRect.x + 13;
-  // 「填涂号区」标题占顶部 7mm，剩余高度在学号行上下均分，避免行贴顶、底部留一大块空白
-  const gridTop = 7;
-  const extraTop = Math.max(0, areaHeight - gridTop - rowCount * rowH) / 2;
-  const startY = digitRect.y + gridTop + extraTop;
-  const usableW = digitRect.width - 18;
+  // 涂号区左侧固定一列写竖排「考号」，替代原先占 7mm 的「填涂号区」标题行
+  const DIGIT_LABEL_W = 7;
+  const startX = digitRect.x + DIGIT_LABEL_W + 2;
+  const usableW = Math.max(20, digitRect.width - DIGIT_LABEL_W - 4);
   const colGap = usableW / 10;
+  const extraTop = Math.max(0, areaHeight - rowCount * rowH) / 2;
+  const startY = digitRect.y + extraTop;
 
   if (showStudentNumber) {
     for (let digitIndex = 0; digitIndex < rowCount; digitIndex += 1) {
@@ -338,6 +388,10 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     infoRect,
     digitRect,
     digitCells,
+    ...(digitCells.length > 0 ? { digitLabelRect: rect(digitRect.x, digitRect.y, DIGIT_LABEL_W, areaHeight) } : {}),
+    ...(barcodeRect
+      ? { barcodeRect, barcodeLabel: (info.barcodeLabel || "").trim() || "条码粘贴处" }
+      : {}),
     fieldRows,
     ...(showNotes && notesLines.length > 0 ? { notesLines, notesY } : {})
   };

@@ -1719,16 +1719,57 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
   const hasDigits = area.digitCells.length > 0;
   const rowCount = hasDigits ? Math.max(...area.digitCells.map((cell) => cell.digitIndex)) + 1 : 0;
   const rowTops = area.digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y - 1);
-  const separatorX = area.digitRect.x + 8.5;
+  const labelColW = area.digitLabelRect?.width ?? 7;
+  const separatorX = area.digitRect.x + labelColW;
   return (
     <g>
       <rect {...area.infoRect} fill="none" stroke="#333" strokeWidth="0.25" />
-      {/* 关闭学号填涂区时不再画右侧框线/「填涂号区」标题/行线，信息栏已拉满整行 */}
+      {/* 条码粘贴区：虚线框 + 居中提示（与 PDF 一致） */}
+      {area.barcodeRect && (
+        <g>
+          <rect {...area.barcodeRect} fill="none" stroke="#333" strokeWidth="0.2" strokeDasharray="0.9 1" />
+          <text
+            x={area.barcodeRect.x + area.barcodeRect.width / 2}
+            y={area.barcodeRect.y + area.barcodeRect.height / 2}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontSize={2.7}
+            fill="#1a1a1a"
+          >
+            {area.barcodeLabel ?? "条码粘贴处"}
+          </text>
+        </g>
+      )}
+      {/* 关闭涂号区时不再画右侧框线/标题/行线，信息栏已拉满整行 */}
       {hasDigits && <rect {...area.digitRect} fill="none" stroke="#333" strokeWidth="0.25" />}
-      {hasDigits && (
-        <text x={area.digitRect.x + area.digitRect.width / 2} y={area.digitRect.y + 5.2} textAnchor="middle" fontSize={2.6} fill="#1a1a1a">
-          填涂号区
-        </text>
+      {hasDigits && area.digitLabelRect && (
+        <g>
+          <line
+            x1={separatorX}
+            y1={area.digitLabelRect.y}
+            x2={separatorX}
+            y2={area.digitLabelRect.y + area.digitLabelRect.height}
+            stroke="#333"
+            strokeWidth="0.2"
+          />
+          {[..."考号"].map((char, index, arr) => {
+            const step = Math.min(5.4, Math.max(3.6, (area.digitLabelRect!.height - 2) / arr.length));
+            const top = area.digitLabelRect!.y + (area.digitLabelRect!.height - step * arr.length) / 2 + index * step;
+            return (
+              <text
+                key={`digit_label_${index}`}
+                x={area.digitLabelRect!.x + area.digitLabelRect!.width / 2}
+                y={top + step / 2}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fontSize={2.7}
+                fill="#1a1a1a"
+              >
+                {char}
+              </text>
+            );
+          })}
+        </g>
       )}
       {area.fieldRows.map((row) => (
         <g key={row.label}>
@@ -1743,6 +1784,9 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
           )}
           {(row.boxes ?? []).map((box, index) => (
             <rect key={`seat_${index}`} {...box} fill="none" stroke="#333" strokeWidth={0.2} />
+          ))}
+          {(row.idBoxes ?? []).map((box, index) => (
+            <rect key={`id_${index}`} {...box} fill="none" stroke="#333" strokeWidth={0.2} />
           ))}
         </g>
       ))}

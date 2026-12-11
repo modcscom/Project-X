@@ -88,6 +88,23 @@ export type StudentInfoSettings = {
   showStudentNumber?: boolean;
   showNotes?: boolean;
   notesText?: string;
+  /** 考号（准考证号范围）显示方式：boxes=按格（默认），line=整条下划线 */
+  examNumberStyle?: "boxes" | "line";
+  /** 按格显示时的格数（默认 9，1~16） */
+  examNumberDigits?: number;
+  /**
+   * 身份信息载体：fill=涂考号，barcode=条码粘贴处，both=两者都画，none=只留手写字段（单行信息栏）。
+   * 未定义时按旧字段 showStudentNumber 推断（!== false → fill，否则 none），老卡行为不变。
+   */
+  markMode?: "fill" | "barcode" | "both" | "none";
+  /** 条码粘贴区开关（等价 markMode 含 barcode，界面用这个复选框表达） */
+  barcodeEnabled?: boolean;
+  /** 条码区提示文字，默认「条码粘贴处」 */
+  barcodeLabel?: string;
+  /** 条码区宽（mm），默认 42 */
+  barcodeWidthMm?: number;
+  /** 条码区高（mm），默认 18 */
+  barcodeHeightMm?: number;
 };
 
 export type ObjectiveBlock = {
@@ -334,12 +351,19 @@ export type StudentAreaFieldRow = {
   seatLabel?: { text: string; x: number; y: number };
   /** 行内附带的小方格（座位号 2 位数字格） */
   boxes?: Rect[];
+  /** 考号按格显示时的一排方格 */
+  idBoxes?: Rect[];
 };
 
 export type StudentAreaLayout = {
   infoRect: Rect;
   digitRect: Rect;
   digitCells: Array<{ digitIndex: number; digit: number; rect: Rect }>;
+  /** 涂号区左侧那一列（竖排「考号」两字），digitCells 为空时不输出 */
+  digitLabelRect?: Rect;
+  /** 条码粘贴区虚线框（markMode 含 barcode 时），渲染层画虚线框 + 提示文字 */
+  barcodeRect?: Rect;
+  barcodeLabel?: string;
   /** 信息区手写字段行（姓名/班级/座位号/考号，按 studentInfo 开关过滤），渲染层据此画标签与下划线 */
   fieldRows: StudentAreaFieldRow[];
   /** 注意事项文本行（showNotes 开启时），渲染层逐行绘制 */
