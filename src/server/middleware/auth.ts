@@ -1,6 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
 import { authService } from "../services/AuthService";
-import { permissionsForRole, roleHasPermission, type Permission } from "../auth/permissions";
+import {
+  permissionsForUser,
+  parsePermissionsExtra,
+  userHasPermission,
+  type Permission
+} from "../auth/permissions";
 import { isAuthEnforced } from "../lib/authEnforce";
 import { isUrlCredentialAllowedPath } from "../lib/mediaAllowlist";
 import { resolveMediaTicket, revokeMediaTicketsForUser } from "../services/mediaTicket";
@@ -24,6 +29,8 @@ declare global {
         teacher_role: string | null;
         subject: string | null;
         password_change_required: boolean;
+        /** 按人追加的权限（users.permissions_extra，JSON 数组字符串） */
+        permissions_extra: string | null;
       };
     }
   }
@@ -93,7 +100,8 @@ function attachUserSnapshot(req: Request, user: Record<string, unknown>): void {
     student_number: (user.student_number as string) ?? null,
     teacher_role: (user.teacher_role as string) ?? null,
     subject: (user.subject as string) ?? null,
-    password_change_required: Boolean(user.password_change_required)
+    password_change_required: Boolean(user.password_change_required),
+    permissions_extra: (user.permissions_extra as string) ?? null
   };
 }
 
@@ -201,7 +209,7 @@ export function recheckWritePermission(permission: Permission) {
       res.status(401).json({ message: "未提供认证令牌" });
       return;
     }
-    if (!roleHasPermission(req.user.role_id, permission)) {
+    if (!userHasPermission(req.user, permission)) {
       res.status(403).json({ message: `权限不足：缺少 ${permission}` });
       return;
     }
@@ -237,7 +245,7 @@ export function requirePermission(permission: Permission | string) {
       res.status(401).json({ message: "未认证" });
       return;
     }
-    if (!roleHasPermission(req.user.role_id, permission)) {
+    if (!userHasPermission(req.user, permission)) {
       res.status(403).json({ message: `权限不足：缺少 ${permission}` });
       return;
     }
@@ -276,7 +284,8 @@ export async function getCurrentUserHandler(req: Request, res: Response): Promis
     show_tab_bar: (user as any).show_tab_bar ?? 0,
     themeSkin: (user as any).theme_skin ?? "paper-edge",
     passwordChangeRequired: Boolean((user as any).password_change_required),
-    permissions: permissionsForRole(user.role_id)
+    permissions: permissionsForUser(user),
+    permissionsExtra: parsePermissionsExtra((user as any).permissions_extra)
   });
 }
 

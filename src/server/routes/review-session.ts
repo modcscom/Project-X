@@ -35,7 +35,7 @@ router.get(
 router.put(
   "/exams/:examId/blocks/:blockId",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res) => {
     try {
@@ -58,7 +58,7 @@ router.put(
 router.delete(
   "/exams/:examId/blocks/:blockId",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res) => {
     try {

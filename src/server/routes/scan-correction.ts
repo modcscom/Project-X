@@ -31,7 +31,7 @@ export function scanCorrectionRouter(prefix: "session" | "sessions", remote: boo
       }
       if (!resolved.exam && req.user) { res.status(409).json({message:"无法确定考试归属"}); return; }
       if (resolved.exam) req.params.examId = String(resolved.exam.id);
-      requirePermissionCompat(PERMISSIONS.GRADE_WRITE)(req,res,() => { void requireWholeExamGradingAccess(req,res,next).catch(next); });
+      requirePermissionCompat(PERMISSIONS.SCAN_UPLOAD)(req,res,() => { void requireWholeExamGradingAccess(req,res,next).catch(next); });
     } catch (error) { next(error); }
   });
   if (remote) router.use(route, correctionCallerLimiter, correctionSessionLimiter);
@@ -62,3 +62,4 @@ export function scanCorrectionRouter(prefix: "session" | "sessions", remote: boo
   }));
   return router;
 }
+

@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import { ClassRepository } from "../repositories/ClassRepository";
 import { UserRepository } from "../repositories/UserRepository";
 import { authMiddleware, requirePermission, requireRole } from "../middleware/auth";
-import { PERMISSIONS, ROLE_IDS, ROLE_NAMES, TEACHER_ROLES, roleHasPermission } from "../auth/permissions";
+import { PERMISSIONS, ROLE_IDS, ROLE_NAMES, TEACHER_ROLES, userHasPermission } from "../auth/permissions";
 import { isTeacherSubject } from "../../shared/subjects";
 import { hasClassViewPermission } from "../../apps/answer-card/server/middleware";
 import { getAccessibleClassIds } from "./scores";
@@ -68,7 +68,7 @@ const canMoveStudent = async (req: Request, res: Response, next: express.NextFun
     res.status(401).json({ message: "未认证" });
     return;
   }
-  if (roleHasPermission(user.role_id, PERMISSIONS.CLASS_MANAGE)) {
+  if (userHasPermission(user, PERMISSIONS.CLASS_MANAGE)) {
     next();
     return;
   }
@@ -361,3 +361,4 @@ router.delete("/:id/students/:studentId", manage, async (req: Request, res: Resp
 });
 
 export default router;
+

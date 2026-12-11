@@ -17,7 +17,7 @@ import { CardRepository } from "../repositories/CardRepository";
 import { ClassRepository } from "../repositories/ClassRepository";
 import { getMysqlDb } from "../db";
 import { GROUP_MEMBER_NOT_SOFT_DELETED_SQL, EXAM_NOT_SOFT_DELETED_SQL, getVisibleExamIds } from "../../apps/answer-card/server/middleware";
-import { roleHasPermission, PERMISSIONS } from "../auth/permissions";
+import { userHasPermission, PERMISSIONS } from "../auth/permissions";
 import { canReadGroup, visibleExamIdsForGroupRead } from "./exam-groups-helpers";
 import { ExamRepository } from "../repositories/ExamRepository";
 
@@ -49,7 +49,7 @@ function requirePerm(perm: string) {
     if ((req as any).isApiClient) return next();
     const user = (req as any).user;
     if (!user) { res.status(401).json({ message: "未认证" }); return; }
-    if (!roleHasPermission(user.role_id, perm)) {
+    if (!userHasPermission(user, perm)) {
       res.status(403).json({ message: `权限不足：缺少 ${perm}` });
       return;
     }
@@ -187,3 +187,4 @@ router.get("/exams", requirePerm(PERMISSIONS.EXAM_READ), async (req: Request, re
 });
 
 export default router;
+

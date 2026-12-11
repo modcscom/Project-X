@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS users (
     ui_style         TEXT DEFAULT 'paper_edge', -- v37: 皮肤风格 clarity/paper_edge（与 theme_skin 并存过渡）
     color_scheme     TEXT DEFAULT 'light',     -- v37: 明暗 light/dark，账号级持久化
     is_demo          INTEGER NOT NULL DEFAULT 0,  -- v1.9.6: 1=演示数据（clearDemoData 仅按此标记清理，避免误删真实账号）
+    permissions_extra TEXT,                    -- v81: 按人追加的权限（JSON 数组字符串），管理员在账号管理里勾选
     last_login_at    DATETIME,
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -907,3 +908,4 @@ CREATE TABLE IF NOT EXISTS feedback_attachments (
     created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_attachments_feedback ON feedback_attachments(feedback_id);
+

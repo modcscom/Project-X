@@ -174,7 +174,7 @@ export function paperRoutes(): Router {
   router.post(
     "/api/cards/:cardId/paper",
     answerCardDataOperation(refreshAuthenticatedUser,
-    recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    recheckWritePermission(PERMISSIONS.CARD_WRITE),
 
     requestUploadBudget({ maxTotalBytes: MAX_PAPER_REQUEST_BYTES, label: "原卷上传" }),
     multipartTask(paperUpload.array("files", MAX_PAPER_FILES_PER_REQUEST), (error, _req, res) => {
@@ -410,7 +410,7 @@ export function paperRoutes(): Router {
   });
 
   // DELETE /api/cards/:cardId/paper — 删除原卷（全部页）
-  router.delete("/api/cards/:cardId/paper", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req: Request, res: Response) => {
+  router.delete("/api/cards/:cardId/paper", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req: Request, res: Response) => {
     try {
         const cardId = String(req.params.cardId);
         const dir = paperDir(cardId);
@@ -443,7 +443,7 @@ export function paperRoutes(): Router {
   }));
 
   // DELETE /api/cards/:cardId/paper/page/:pageIndex — 删除单页
-  router.delete("/api/cards/:cardId/paper/page/:pageIndex", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req: Request, res: Response) => {
+  router.delete("/api/cards/:cardId/paper/page/:pageIndex", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req: Request, res: Response) => {
     try {
         const cardId = String(req.params.cardId);
         const pageIndex = Number(req.params.pageIndex);
@@ -709,7 +709,7 @@ export function paperRoutes(): Router {
 
   router.post(
     "/api/cards/:cardId/answer-key-scores/parse",
-    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE),
     multipartTask(answerKeyUpload.single("file"), (error, _req, res) => {
       res.status(400).json({ error: error.message || "答案文件上传失败" });
     }),
@@ -754,7 +754,7 @@ export function paperRoutes(): Router {
 
   router.post(
     "/api/cards/:cardId/answer-key-scores/apply",
-    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE),
     async (req: Request, res: Response) => {
       try {
         const cardId = String(req.params.cardId);

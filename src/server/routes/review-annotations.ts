@@ -68,7 +68,7 @@ router.get("/", requirePermission(PERMISSIONS.GRADE_READ), async (req, res) => {
 });
 
 // POST /api/review-annotations — 保存一条批注
-router.post("/", requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res) => {
+router.post("/", requirePermission(PERMISSIONS.REVIEW_GRADE), async (req, res) => {
   try {
     const userId = (req as any).user?.id;
     if (!userId) return res.status(401).json({ ok: false, error: "未登录" });
@@ -117,7 +117,7 @@ router.post("/", requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res) =>
 });
 
 // DELETE /api/review-annotations/:id — 删除批注
-router.delete("/:id", requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res) => {
+router.delete("/:id", requirePermission(PERMISSIONS.REVIEW_GRADE), async (req, res) => {
   try {
     const id = String(req.params.id ?? "");
     const db = getMysqlDb();

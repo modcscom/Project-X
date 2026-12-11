@@ -71,7 +71,7 @@ router.get(
 router.put(
   "/exams/:examId/blocks/:blockId",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_ASSIGN),
   async (req, res) => {
     try {
       const examId = Number(req.params.examId);
@@ -117,7 +117,7 @@ router.put(
 router.post(
   "/exams/:examId/batch",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_ASSIGN),
   async (req, res) => {
     try {
       const examId = Number(req.params.examId);

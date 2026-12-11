@@ -1345,6 +1345,32 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE answer_cards ADD COLUMN template_note VARCHAR(255) NULL",
   ] });
 
+  // v81: 权限重构（与 SQLite v81 对齐）。users.permissions_extra 给个别教师按人追加权限；
+  // teacher 角色收回 card:write / exam:write / grade:write，改为阅卷域权限。
+  mariadbMigrations.push({ version: 81, name: "review-permission-split", sqls: [
+    "ALTER TABLE users ADD COLUMN permissions_extra TEXT NULL",
+    `UPDATE roles SET permissions = '["card:read","exam:read","grade:read","scan:upload","review:read","review:grade","review:recheck"]' WHERE name = 'teacher'`,
+  ] });
+
+  // v82: 回评（复核改分）审计表，与 SQLite v82 对齐。
+  mariadbMigrations.push({ version: 82, name: "review-rechecks", sqls: [
+    `CREATE TABLE IF NOT EXISTS review_rechecks (
+      id            INT AUTO_INCREMENT PRIMARY KEY,
+      exam_id       INT NOT NULL,
+      crop_id       VARCHAR(64) NOT NULL,
+      student_id    INT NULL,
+      block_id      VARCHAR(64) NULL,
+      reviewer_id   INT NOT NULL,
+      old_score     DOUBLE NULL,
+      new_score     DOUBLE NULL,
+      old_questions TEXT NULL,
+      new_questions TEXT NULL,
+      reason        VARCHAR(255) NULL,
+      created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_review_rechecks_exam (exam_id, block_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {
@@ -1393,3 +1419,4 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
   }
 }
 export { getMariadbConfig };
+

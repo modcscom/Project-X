@@ -61,7 +61,7 @@ export async function authorizeAmbiguousLocalSession(
       if (!allowed) return;
     }
   }
-  requirePermissionCompat(PERMISSIONS.GRADE_WRITE)(req, res, next);
+  requirePermissionCompat(PERMISSIONS.SCAN_UPLOAD)(req, res, next);
 }
 
 /** 把「扫描记录 ID」映射到它所属的会话 ID（R04：记录级路由只有 recordId）。 */
@@ -502,3 +502,4 @@ export async function requireScannerExamScope(req: Request, res: Response, next:
     next();
   } catch (error) { next(error); }
 }
+

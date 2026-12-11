@@ -280,7 +280,7 @@ router.get(
 
 // Whole-card corrections are independent from review submission/assignment routes.
 router.post("/:examId/student/:studentId/correction/recognize",
-  requireExamAccess, requirePermissionCompat(PERMISSIONS.GRADE_WRITE), requireWholeExamGradingAccess,
+  requireExamAccess, requirePermissionCompat(PERMISSIONS.SCORE_EDIT), requireWholeExamGradingAccess,
   correctionCallerLimiter, correctionSessionLimiter, guardCorrectionRequest(async (req,res) => {
     try {
       const exam = await getMysqlDb().get<{card_id:string}>("SELECT card_id FROM exams WHERE id=?",Number(req.params.examId));
@@ -290,7 +290,7 @@ router.post("/:examId/student/:studentId/correction/recognize",
     } catch (error) { res.status(409).json({message:error instanceof Error ? error.message : "重新识别失败"}); }
   }));
 router.route("/:examId/student/:studentId/correction")
-  .all(requireExamAccess, requirePermissionCompat(PERMISSIONS.GRADE_WRITE), requireWholeExamGradingAccess)
+  .all(requireExamAccess, requirePermissionCompat(PERMISSIONS.SCORE_EDIT), requireWholeExamGradingAccess)
   .get(async (req, res) => {
     try {
       const exam = await getMysqlDb().get<{card_id:string}>("SELECT card_id FROM exams WHERE id=?",Number(req.params.examId));
@@ -317,7 +317,7 @@ router.route("/:examId/student/:studentId/correction")
 router.put(
   "/:examId/student/:studentId/scores",
   requireExamAccess,
-  requirePermissionCompat(PERMISSIONS.GRADE_WRITE),
+  requirePermissionCompat(PERMISSIONS.SCORE_EDIT),
   requireWholeExamGradingAccess,
   async (req: Request, res: Response) => {
   const examId = Number(req.params.examId);
@@ -485,7 +485,7 @@ router.get("/:examId/answers", requireExamAccess, async (req: Request, res: Resp
 router.put(
   "/:examId/answers",
   requireExamAccess,
-  requirePermissionCompat(PERMISSIONS.GRADE_WRITE),
+  requirePermissionCompat(PERMISSIONS.SCORE_EDIT),
   requireWholeExamGradingAccess,
   async (req: Request, res: Response) => {
   const examId = Number(req.params.examId);

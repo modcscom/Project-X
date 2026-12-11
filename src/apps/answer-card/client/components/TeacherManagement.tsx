@@ -41,6 +41,8 @@ export function TeacherManagement() {
   const [editName, setEditName] = useState("");
   const [editSubject, setEditSubject] = useState("");
   const [editTeacherRole, setEditTeacherRole] = useState("");
+  // v82：按人追加权限（教师默认只有阅卷权，需要设计答题卡/改分的单独勾选）
+  const [extraPerms, setExtraPerms] = useState<string[]>([]);
 
   // 关联班级
   const [grades, setGrades] = useState<GradeRecord[]>([]);
@@ -131,6 +133,44 @@ export function TeacherManagement() {
       setEditTeacherRole(selected.teacher_role ?? "");
     }
   }, [selected]);
+
+  // v82：读取该账号的「按人追加权限」，教师默认只有阅卷权，设计答题卡/改分要单独授权
+  useEffect(() => {
+    if (!selected?.id) { setExtraPerms([]); return; }
+    let cancelled = false;
+    void fetchJson<{ permissions_extra?: string | null }>(`/api/users/${selected.id}`)
+      .then((row) => {
+        if (cancelled || !row) return;
+        let parsed: string[] = [];
+        try {
+          const raw = row.permissions_extra;
+          if (typeof raw === "string" && raw.trim()) {
+            const value = JSON.parse(raw);
+            if (Array.isArray(value)) parsed = value.map(String);
+          }
+        } catch { parsed = []; }
+        setExtraPerms(parsed);
+      })
+      .catch(() => { if (!cancelled) setExtraPerms([]); });
+    return () => { cancelled = true; };
+  }, [selected?.id]);
+
+  async function handleSavePerms() {
+    if (!selected) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fetchJson(`/api/users/${selected.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permissions_extra: extraPerms })
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存额外权限失败");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleRefresh() {
     await loadTeachers();
@@ -392,6 +432,44 @@ export function TeacherManagement() {
                   </Button>
                 </div>
 
+                {/* v82：额外权限（默认教师只能阅卷） */}
+                <h3 className="pt-3 text-sm font-semibold text-foreground">额外权限</h3>
+                <p className="text-xs text-muted-foreground">
+                  教师默认只能阅卷与查看。设计答题卡、改考试、人工改分需要在这里单独授权。
+                </p>
+                <div className="flex flex-col gap-2">
+                  {[
+                    { value: "card:write", label: "可设计/修改答题卡", hint: "进入答题卡设计器、复制与存模板" },
+                    { value: "exam:write", label: "可管理考试", hint: "建考、改名单、发布成绩" },
+                    { value: "score:edit", label: "可人工改分", hint: "补录、改分、删分" },
+                    { value: "review:assign", label: "阅卷组长", hint: "分配题块、查看他人进度、回评他人卷" }
+                  ].map((perm) => {
+                    const checked = extraPerms.includes(perm.value);
+                    return (
+                      <label key={perm.value} className="flex cursor-pointer items-start gap-2 rounded-md border border-border-subtle px-3 py-2">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setExtraPerms((prev) => e.target.checked
+                              ? Array.from(new Set([...prev, perm.value]))
+                              : prev.filter((item) => item !== perm.value));
+                          }}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm text-foreground">{perm.label}</span>
+                          <small className="block text-xs text-muted-foreground">{perm.hint}</small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div>
+                  <Button variant="outline" size="sm" onClick={() => void handleSavePerms()} disabled={busy}>保存权限</Button>
+                </div>
+
                 {/* 关联班级 */}
                 <h3 className="pt-3 text-sm font-semibold text-foreground">关联班级</h3>
                 <div className="flex max-h-[200px] flex-col gap-2 overflow-auto">
@@ -577,3 +655,4 @@ export function TeacherManagement() {
     </div>
   );
 }
+

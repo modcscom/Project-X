@@ -93,6 +93,7 @@ import {
 // 其余模式页面按需加载，将 chart.js / react-markdown 等重依赖隔离出首屏模块图。
 const DesignPage = lazy(() => import("./pages/DesignPage").then((m) => ({ default: m.DesignPage })));
 const ExamManagePage = lazy(() => import("./pages/ExamManagePage").then((m) => ({ default: m.ExamManagePage })));
+const MyReviewPage = lazy(() => import("./pages/MyReviewPage").then((m) => ({ default: m.MyReviewPage })));
 const AnalysisRoutePage = lazy(() => import("./pages/AnalysisRoutePage").then((m) => ({ default: m.AnalysisRoutePage })));
 const ScoresRoutePage = lazy(() => import("./pages/ScoresRoutePage").then((m) => ({ default: m.ScoresRoutePage })));
 const AccountRoutePage = lazy(() => import("./pages/AccountRoutePage").then((m) => ({ default: m.AccountRoutePage })));
@@ -434,9 +435,12 @@ function App() {
   );
 
   // 扫描 TAB：需要 variant 允许扫描 + grading 权限 + 本地有扫描硬件
-  const canDesign = variantAllows("design") && hasPermission(PERMISSIONS.CARD_READ);
+  // 设计器入口：v81 起要求 card:write（普通阅卷教师只有 card:read，看不到设计器）
+  const canDesign = variantAllows("design") && hasPermission(PERMISSIONS.CARD_WRITE);
   const canManageExams = variantAllows("exam-manage") && hasPermission(PERMISSIONS.EXAM_WRITE);
   const canGrade = hasPermission(PERMISSIONS.GRADE_READ);
+  // v82：阅卷工作台（教师主入口），与「能否看设计器/考试管理」解耦
+  const canReviewWork = variantAllows("review-work") && hasPermission(PERMISSIONS.REVIEW_READ);
   const canAnalyze = variantAllows("analysis") && hasPermission(PERMISSIONS.EXAM_READ);
   const canWriteExam = hasPermission(PERMISSIONS.EXAM_WRITE);
   const canViewScores = variantAllows("scores") && hasPermission(PERMISSIONS.SCORE_READ);
@@ -452,6 +456,7 @@ function App() {
       if (candidate === "home") return appVariant.id !== "student";
       if (candidate === "scores") return appVariant.id === "student" || hasPermission(PERMISSIONS.SCORE_READ);
       if (candidate === "design") return canDesign;
+      if (candidate === "review-work") return canReviewWork;
       if (candidate === "exam-manage") return canManageExams;
       if (candidate === "analysis") return canAnalyze;
       if (candidate === "account") return canManageAccounts;
@@ -460,9 +465,14 @@ function App() {
       if (candidate === "admin-console") return canManageGlobal;
       return false;
     },
-    [appVariant.allowedModes, appVariant.id, hasPermission, canDesign, canManageExams, canAnalyze, canManageAccounts, canManageGlobal],
+    [appVariant.allowedModes, appVariant.id, hasPermission, canReviewWork, canDesign, canManageExams, canAnalyze, canManageAccounts, canManageGlobal],
   );
-  const fallbackMode = appVariant.id === "student" ? "scores" : "home";
+  // v82：只有阅卷权限的教师（没有 card:write）登录后直接落在「我的阅卷」。
+  const fallbackMode: AppMode = appVariant.id === "student"
+    ? "scores"
+    : hasPermission(PERMISSIONS.REVIEW_READ) && !hasPermission(PERMISSIONS.CARD_WRITE) && appVariant.allowedModes.includes("review-work")
+      ? "review-work"
+      : "home";
   // 设计器已固定为「画廊 → 编辑器」两步流程，不能再叠加旧的全局答题卡侧栏。
   const showCardSidebar = false;
   const showScoresTab = canViewScores;
@@ -480,7 +490,9 @@ function App() {
     if (canOpenMode("home")) {
       items.push({ id: "home", icon: <Home size={22} />, label: "首页", shortLabel: "首页" });
     }
-    if (canDesign) {
+    if (canReviewWork) {
+      items.push({ id: "review-work", icon: <ClipboardCheck size={22} />, label: "我的阅卷", shortLabel: "阅卷" });
+    } else if (canDesign) {
       items.push({ id: "design", icon: <SquarePen size={22} />, label: "答题卡设计", shortLabel: "设计" });
     }
     if (canManageExams) {
@@ -497,7 +509,7 @@ function App() {
     }
     // 移动端最多5个Tab
     return items.slice(0, 5);
-  }, [canOpenMode, canDesign, canManageExams, canAnalyze, showScoresTab, canManageAccounts, loadExams, loadExamGroups]);
+  }, [canOpenMode, canReviewWork, canDesign, canManageExams, canAnalyze, showScoresTab, canManageAccounts, loadExams, loadExamGroups]);
 
   useEffect(() => {
     latestCardRef.current = card;
@@ -1500,6 +1512,9 @@ function App() {
     if (canOpenMode("home")) {
       items.push({ type: "item", id: "home", icon: <Home />, label: "首页" });
     }
+    if (canReviewWork) {
+      items.push({ type: "item", id: "review-work", icon: <ClipboardCheck />, label: "我的阅卷" });
+    }
     if (canDesign) {
       items.push({ type: "item", id: "design", icon: <SquarePen />, label: "答题卡设计" });
     }
@@ -1538,7 +1553,7 @@ function App() {
       items.push({ type: "item", id: "admin-console", icon: <BarChart3 />, label: "控制台" });
     }
     return items;
-  }, [canOpenMode, canDesign, canManageExams, canAnalyze, showScoresTab, canManageAccounts, canManageGlobal, loadExams, loadExamGroups]);
+  }, [canOpenMode, canReviewWork, canDesign, canManageExams, canAnalyze, showScoresTab, canManageAccounts, canManageGlobal, loadExams, loadExamGroups]);
 
   const selectedBlock = card?.bodyBlocks.find((block) => block.id === selectedBlockId) ?? null;
 
@@ -1971,6 +1986,7 @@ function App() {
                     若缺此路由会落到下方 * 兜底渲染 404；教师/管理员落到 /home、学生落到 /scores。 */}
                 <Route path="/" element={<Navigate to={MODE_PATH[fallbackMode]} replace />} />
                 <Route path="/home" element={canOpenMode("home") ? <HomeRoutePage /> : <Navigate to={MODE_PATH[fallbackMode]} replace />} />
+                <Route path="/review-work" element={canOpenMode("review-work") ? <Suspense fallback={routeFallback}><MyReviewPage /></Suspense> : <Navigate to={MODE_PATH[fallbackMode]} replace />} />
                 <Route path="/design/*" element={canOpenMode("design") ? <Suspense fallback={routeFallback}><DesignPage /></Suspense> : <Navigate to={MODE_PATH[fallbackMode]} replace />} />
                 <Route path="/exam-manage" element={canOpenMode("exam-manage") ? <Suspense fallback={routeFallback}><ExamManagePage /></Suspense> : <Navigate to={MODE_PATH[fallbackMode]} replace />} />
                 <Route path="/analysis" element={canOpenMode("analysis") ? <Suspense fallback={routeFallback}><AnalysisRoutePage /></Suspense> : <Navigate to={MODE_PATH[fallbackMode]} replace />} />
@@ -2283,3 +2299,4 @@ function App() {
 }
 
 export default App;
+

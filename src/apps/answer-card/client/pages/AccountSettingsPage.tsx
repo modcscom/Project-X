@@ -156,7 +156,7 @@ export function AccountSettingsPage() {
   // #322: 阅卷设置看 grade:write（canWriteGradingSelfSettings）。
   // 背景图显示、透明度与上传看学生身份，不看权限位。
   // 无身份的单机免登录模式保持可用，与后端「无用户时不收敛」的口径一致。
-  const canEditGradingSettings = !user || hasPermission(PERMISSIONS.GRADE_WRITE);
+  const canEditGradingSettings = !user || hasPermission(PERMISSIONS.REVIEW_GRADE);
   const canUploadBackground = !isStudent;
   // v2.1.0: 皮肤/明暗状态由 App 顶层持有（WorkspaceContext 下发），此处直接读改即时生效
   const { theme, setTheme, skin, setSkin, setShowBg } = useWorkspace();

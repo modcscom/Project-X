@@ -30,6 +30,8 @@ export interface UpdateUserParams {
   name?: string; password?: string; email?: string; phone?: string;
   is_active?: number; student_number?: string; role_id?: number; teacher_role?: string | null;
   track?: string | null;
+  /** v81：按人追加权限（JSON 数组字符串）；null/空数组表示清空 */
+  permissions_extra?: string | null;
 }
 
 export interface BatchStudentInput { username: string; name: string; student_number: string; password?: string; }
@@ -92,6 +94,7 @@ export class UserRepository {
     if (params.track !== undefined) { updates.push("track = ?"); values.push(params.track); }
     if (params.role_id !== undefined) { updates.push("role_id = ?"); values.push(params.role_id); }
     if (params.teacher_role !== undefined) { updates.push("teacher_role = ?"); values.push(params.teacher_role); }
+    if (params.permissions_extra !== undefined) { updates.push("permissions_extra = ?"); values.push(params.permissions_extra); }
     updates.push("updated_at = CURRENT_TIMESTAMP");
     values.push(id);
     await this.db.run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...values);

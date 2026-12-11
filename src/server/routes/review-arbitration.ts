@@ -63,7 +63,7 @@ router.get(
 // POST /api/review-arbitration/crops/:cropId/resolve — 仲裁人提交最终分
 router.post(
   "/crops/:cropId/resolve",
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_RECHECK),
   async (req, res) => {
     try {
       const db = getMysqlDb();

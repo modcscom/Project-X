@@ -7,6 +7,7 @@ import type { ProjectXAppMode } from "../../../shared/appVariant";
  */
 export const MODE_PATH: Record<ProjectXAppMode, string> = {
   design: "/design",
+  "review-work": "/review-work",
   "exam-manage": "/exam-manage",
   home: "/home",
   analysis: "/analysis",

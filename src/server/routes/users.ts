@@ -150,7 +150,7 @@ router.put("/:id", async (req: Request, res: Response) => {
       return;
     }
 
-    const { name, email, phone, role, is_active, student_number, teacher_role, track } = req.body ?? {};
+    const { name, email, phone, role, is_active, student_number, teacher_role, track, permissions_extra } = req.body ?? {};
     const params: Parameters<UserRepository["updateUser"]>[1] = {};
     if (name !== undefined) params.name = String(name);
     if (email !== undefined) params.email = String(email);
@@ -203,6 +203,22 @@ router.put("/:id", async (req: Request, res: Response) => {
         return;
       }
       params.teacher_role = teacher_role || null;
+    }
+    if (permissions_extra !== undefined) {
+      // v81：按人追加权限。只允许「追加」白名单里的业务权限，管理员身份（"*"）不能从这里拿到。
+      const ALLOWED_EXTRA = [
+        "card:write", "exam:write", "score:edit", "grade:write", "scan:upload",
+        "review:assign", "review:recheck", "review:grade", "review:read",
+        "class:manage", "system:manage"
+      ];
+      const raw = Array.isArray(permissions_extra) ? permissions_extra : [];
+      const invalid = raw.map(String).filter((p) => !ALLOWED_EXTRA.includes(p));
+      if (invalid.length > 0) {
+        res.status(400).json({ message: `不支持的权限：${invalid.join("、")}` });
+        return;
+      }
+      const cleaned = Array.from(new Set(raw.map(String)));
+      params.permissions_extra = cleaned.length > 0 ? JSON.stringify(cleaned) : null;
     }
 
     await userRepo.updateUser(id, params);
@@ -346,3 +362,4 @@ router.post("/import-csv", async (req: Request, res: Response) => {
 });
 
 export default router;
+

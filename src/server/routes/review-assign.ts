@@ -176,7 +176,7 @@ router.get(
 router.post(
   "/exams/:examId/blocks/:blockId",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_ASSIGN),
   requireGradeLeaderOrAdmin,
   async (req, res) => {
     try {
@@ -250,7 +250,7 @@ router.post(
 // DELETE /api/review-assign/:id — 删除分配
 router.delete(
   "/:id",
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_ASSIGN),
   requireGradeLeaderOrAdmin,
   async (req, res) => {
     try {

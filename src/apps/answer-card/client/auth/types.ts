@@ -129,6 +129,13 @@ export const PERMISSIONS = {
   EXAM_WRITE: "exam:write",
   GRADE_READ: "grade:read",
   GRADE_WRITE: "grade:write",
+  // v81：成绩人工改写（补录/改分），与阅卷打分分离
+  SCORE_EDIT: "score:edit",
+  // v81：网上阅卷域
+  REVIEW_READ: "review:read",
+  REVIEW_GRADE: "review:grade",
+  REVIEW_ASSIGN: "review:assign",
+  REVIEW_RECHECK: "review:recheck",
   SCORE_READ: "score:read",
   USER_MANAGE: "user:manage",
   CLASS_MANAGE: "class:manage",

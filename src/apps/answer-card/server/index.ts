@@ -137,7 +137,7 @@ import {
 import { optionalAuth, authMiddleware, refreshAuthenticatedUser, recheckWritePermission, requirePermission } from "../../../server/middleware/auth";
 import { requirePasswordChangeCompleted } from "../../../server/middleware/auth";
 import { authService } from "../../../server/services/AuthService";
-import { initPermissionCache, roleHasPermission, PERMISSIONS, ROLE_IDS } from "../../../server/auth/permissions";
+import { initPermissionCache, roleHasPermission, userHasPermission, PERMISSIONS, ROLE_IDS } from "../../../server/auth/permissions";
 import { createDefaultCard, DEFAULT_STUDENT_INFO, generateCardId, normalizeLayoutVersion } from "../../../shared/defaultCard";
 import { applySubjectTemplate } from "../../../shared/cardTemplates";
 import { gradeCombinedRecognition, gradeObjectiveRecognition, normalizeObjectiveAnswerKey, normalizeObjectiveQuestions } from "../../../shared/grading";
@@ -461,9 +461,9 @@ function answerBlockCropGate(enforce: boolean) {
       res.status(401).json({ message: "未登录" });
       return;
     }
-    const canReadGrades = roleHasPermission(req.user.role_id, PERMISSIONS.GRADE_READ);
+    const canReadGrades = userHasPermission(req.user, PERMISSIONS.GRADE_READ);
     const canReadOwnScores = (req.method === "GET" || req.method === "HEAD") &&
-      roleHasPermission(req.user.role_id, PERMISSIONS.SCORE_READ);
+      userHasPermission(req.user, PERMISSIONS.SCORE_READ);
     if (!canReadGrades && !canReadOwnScores) {
       res.status(403).json({ message: "权限不足" });
       return;
@@ -1397,7 +1397,7 @@ export async function createApp(): Promise<express.Express> {
   console.log("[Server] v" + SERVER_VERSION + " routes mounted");
 
   // 业务路由 RBAC 网关
-  const cardGate = makeGate(enforceAuth, PERMISSIONS.CARD_READ, PERMISSIONS.GRADE_WRITE);
+  const cardGate = makeGate(enforceAuth, PERMISSIONS.CARD_READ, PERMISSIONS.CARD_WRITE);
   const examGate = makeGate(enforceAuth, PERMISSIONS.EXAM_READ, PERMISSIONS.EXAM_WRITE);
   const analysisGate = makeGate(enforceAuth, PERMISSIONS.GRADE_READ, PERMISSIONS.GRADE_READ);
   const scannerAuth = makeScannerAuth(enforceAuth);
@@ -1498,7 +1498,7 @@ export async function createApp(): Promise<express.Express> {
     "/api/cards",
     validateBody(CreateCardSchema),
     answerCardDataOperation(refreshAuthenticatedUser,
-    recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    recheckWritePermission(PERMISSIONS.CARD_WRITE),
     async (req, res, next) => {
       try {
         const subject = (req.body?.subject ?? "").trim();
@@ -1567,7 +1567,7 @@ export async function createApp(): Promise<express.Express> {
   app.put(
     "/api/cards/:cardId",
     answerCardDataOperation(refreshAuthenticatedUser,
-    recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    recheckWritePermission(PERMISSIONS.CARD_WRITE),
     async (req, res, next) => {
       try {
         const examDate = fieldValue((req.body as AnswerCard)?.examDate).trim();
@@ -2081,8 +2081,8 @@ export async function createApp(): Promise<express.Express> {
       if (
         enforceAuth &&
         req.user &&
-        roleHasPermission(req.user.role_id, PERMISSIONS.SCORE_READ) &&
-        !roleHasPermission(req.user.role_id, PERMISSIONS.GRADE_READ) &&
+        userHasPermission(req.user, PERMISSIONS.SCORE_READ) &&
+        !userHasPermission(req.user, PERMISSIONS.GRADE_READ) &&
         cropRow.student_id !== req.user.id
       ) {
         res.status(403).json({ message: "权限不足" });
@@ -2230,7 +2230,7 @@ export async function createApp(): Promise<express.Express> {
   // ── 答题卡导出/导入/删除 ──────────────────────────────
 
   // DELETE: 删除答题卡
-  app.delete("/api/cards/:cardId", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.delete("/api/cards/:cardId", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req, res, next) => {
     try {
       const cardId = safeId(paramValue(req.params.cardId));
       const card = await cardRepo.findById(cardId);
@@ -2378,7 +2378,7 @@ export async function createApp(): Promise<express.Express> {
     return cardRepo.findById(newId);
   }
 
-  app.post("/api/cards/:cardId/copy", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.post("/api/cards/:cardId/copy", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req, res, next) => {
     try {
       const cardId = safeId(paramValue(req.params.cardId));
       const body = (req.body ?? {}) as { title?: string; asTemplate?: boolean; templateNote?: string };
@@ -2400,7 +2400,7 @@ export async function createApp(): Promise<express.Express> {
   }));
 
   /** 从模板新建：等价于复制模板，且新卡一律是普通卡（is_template=0）。 */
-  app.post("/api/cards/:cardId/from-template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.post("/api/cards/:cardId/from-template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req, res, next) => {
     try {
       const cardId = safeId(paramValue(req.params.cardId));
       if (!await cardRepo.isTemplate(cardId)) {
@@ -2421,7 +2421,7 @@ export async function createApp(): Promise<express.Express> {
   }));
 
   /** 设为模板 / 取消模板。 */
-  app.put("/api/cards/:cardId/template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.put("/api/cards/:cardId/template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req, res, next) => {
     try {
       const cardId = safeId(paramValue(req.params.cardId));
       const body = (req.body ?? {}) as { isTemplate?: boolean; templateNote?: string | null };
@@ -2496,7 +2496,7 @@ export async function createApp(): Promise<express.Express> {
   });
 
   // POST: 导入答题卡
-  app.post("/api/cards/import", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.post("/api/cards/import", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.CARD_WRITE), async (req, res, next) => {
     try {
       const imported = req.body as {
         format?: string; version?: number;
@@ -2870,7 +2870,7 @@ export async function createApp(): Promise<express.Express> {
   app.put(
     "/api/exams/:examId/assigned-formula",
     requireExamAccess,
-    requirePermissionCompat(PERMISSIONS.GRADE_WRITE),
+    requirePermissionCompat(PERMISSIONS.SCORE_EDIT),
     requireWholeExamGradingAccess,
     validateBody(UpdateAssignedFormulaSchema),
     async (req, res, next) => {
@@ -3123,7 +3123,7 @@ export async function createApp(): Promise<express.Express> {
   });
 
   // v41: 单场成绩公布 —— 教师手动公布后学生方可查看。幂等（已公布直接返回 ok）。
-  app.post("/api/exams/:examId/publish", requireExamAccess, requirePermission(PERMISSIONS.GRADE_WRITE), requireWholeExamGradingAccess, async (req, res, next) => {
+  app.post("/api/exams/:examId/publish", requireExamAccess, requirePermission(PERMISSIONS.EXAM_WRITE), requireWholeExamGradingAccess, async (req, res, next) => {
     try {
       const examId = Number(req.params.examId);
       if (!Number.isInteger(examId) || examId <= 0) {
@@ -3183,7 +3183,7 @@ export async function createApp(): Promise<express.Express> {
   // v41: 批量成绩公布 —— body { examIds: number[] }，逐场校验存在性与数据权限范围。
   // 评审（合并审查 M1）：examIds 数量上限 200，防止超大 IN 子句与逐场成绩校验耗尽资源。
   const PUBLISH_BATCH_MAX_EXAMS = 200;
-  app.post("/api/exams/publish-batch", requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.post("/api/exams/publish-batch", requirePermission(PERMISSIONS.EXAM_WRITE), async (req, res, next) => {
     try {
       const body = (req.body ?? {}) as { examIds?: unknown };
       const rawIds = Array.isArray(body.examIds) ? body.examIds : [];
@@ -3292,7 +3292,7 @@ export async function createApp(): Promise<express.Express> {
 
   // v42: 撤回成绩公布 —— 仅"已公布(1)"可撤回为"已撤回(2)"；学生立即不可见。
   // body { reason? }：撤回原因写入审计日志；支持再次公布（保留版本记录）。
-  app.post("/api/exams/:examId/unpublish", requireExamAccess, requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.post("/api/exams/:examId/unpublish", requireExamAccess, requirePermission(PERMISSIONS.EXAM_WRITE), async (req, res, next) => {
     try {
       const examId = Number(req.params.examId);
       if (!Number.isInteger(examId) || examId <= 0) {
@@ -3403,7 +3403,7 @@ export async function createApp(): Promise<express.Express> {
 
   // PUT /api/exams/:examId/participants — 设置（整体替换）显式应考名单；空数组 = 清除显式名单
   // body: { studentIds?: number[] } 或 { studentNumbers?: string[] }（二选一）
-  app.put("/api/exams/:examId/participants", requireExamAccess, requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.put("/api/exams/:examId/participants", requireExamAccess, requirePermission(PERMISSIONS.EXAM_WRITE), async (req, res, next) => {
     try {
       const examId = Number(req.params.examId);
       if (!Number.isInteger(examId) || examId <= 0) {
@@ -3504,7 +3504,7 @@ export async function createApp(): Promise<express.Express> {
   });
 
   // DELETE /api/exams/:examId/participants — 清除显式应考名单（回落班级/年级名册快照）
-  app.delete("/api/exams/:examId/participants", requireExamAccess, requirePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+  app.delete("/api/exams/:examId/participants", requireExamAccess, requirePermission(PERMISSIONS.EXAM_WRITE), async (req, res, next) => {
     try {
       const examId = Number(req.params.examId);
       if (!Number.isInteger(examId) || examId <= 0) {
@@ -3662,4 +3662,5 @@ export async function startServer(port = Number(process.env.PORT ?? 5174)): Prom
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await startServer();
 }
+
 

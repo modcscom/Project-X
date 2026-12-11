@@ -22,7 +22,7 @@ router.use(
     next();
   },
   requireExamAccess,
-  requirePermissionCompat(PERMISSIONS.GRADE_WRITE),
+  requirePermissionCompat(PERMISSIONS.SCAN_UPLOAD),
   requireWholeExamGradingAccess,
 );
 router.get("/:examId/scanner-pending", async (req, res, next) => {
@@ -61,3 +61,4 @@ router.post("/:examId/scanner-pending", async (req, res) => {
   }
 });
 export default router;
+

@@ -80,7 +80,7 @@ router.get(
 router.post(
   "/exams/:examId/blocks/:blockId/claim",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res) => {
     try {
@@ -105,7 +105,7 @@ router.post(
 router.post(
   "/exams/:examId/blocks/:blockId/crops/:cropId/claim",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res) => {
     try {
@@ -129,7 +129,7 @@ router.post(
 router.post(
   "/exams/:examId/blocks/:blockId/crops/:cropId/release",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res) => {
     try {

@@ -5,7 +5,7 @@ import { reviewUnitPredicate } from "../services/essayReview";
  */
 import { Router, type Request } from "express";
 import { requirePermission } from "../middleware/auth";
-import { PERMISSIONS } from "../auth/permissions";
+import { PERMISSIONS, userHasPermission } from "../auth/permissions";
 import { requireExamAccess, requireGradingScope, getPermittedBlocks } from "../../apps/answer-card/server/middleware";
 import { optionalPositiveNumber } from "../../apps/answer-card/server/helpers";
 import {
@@ -15,12 +15,21 @@ import {
   ReviewValidationError
 } from "../services/ReviewService";
 import { getReviewTrace } from "../services/ReviewService";
+import { listRecheckItems, submitReviewRecheck } from "../services/ReviewRecheckService";
+import { getExamReviewProgress } from "../services/ReviewProgressService";
 import { buildAssignedSliceClause, type AssignedSliceClause } from "../services/ReviewPoolService";
 import { applyScopeOverrides, getScopeOverrides } from "../services/ReviewScopeOverride";
 import type { ReviewSubmitScoreInput } from "../../shared/types";
 import { getMysqlDb } from "../db";
 
 const router = Router();
+
+/** 阅卷组长口径：持 review:assign，或学年主任（与网阅提交里「可代交」的判定一致）。 */
+function isReviewLeader(user: Request["user"]): boolean {
+  if (!user) return false;
+  if (user.teacher_role === "grade_leader") return true;
+  return userHasPermission(user, PERMISSIONS.REVIEW_ASSIGN);
+}
 
 /**
  * 当前调用者在这些题块内的逐生切片条件（PR #312 评审 B1）。
@@ -129,7 +138,7 @@ router.get("/exams/:examId/block-crops", requireExamAccess, async (req, res, nex
 router.post(
   "/exams/:examId/block-crops/:cropId/submit",
   requireExamAccess,
-  requirePermission(PERMISSIONS.GRADE_WRITE),
+  requirePermission(PERMISSIONS.REVIEW_GRADE),
   requireGradingScope,
   async (req, res, next) => {
     try {
@@ -185,6 +194,100 @@ router.post(
   }
 );
 
+// GET /api/review/exams/:examId/progress — 按题块（× 教师）的批阅进度
+router.get("/exams/:examId/progress", requireExamAccess, async (req, res, next) => {
+  try {
+    const examId = Number(req.params.examId);
+    if (!Number.isFinite(examId)) {
+      res.status(400).json({ message: "Invalid examId" });
+      return;
+    }
+    const permitted = await getPermittedBlocks(req.user, examId);
+    const data = await getExamReviewProgress({
+      examId,
+      userId: Number(req.user!.id),
+      // 只有持 review:assign 的阅卷组长/管理员能看「每位教师」的明细；
+      // 普通教师即使能看整卷（permitted=null）也只看到自己的那一行。
+      canSeeTeachers: isReviewLeader(req.user),
+      blockIds: permitted
+    });
+    res.json({ ok: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/review/exams/:examId/recheck/crops — 回评候选（已批完的切片）
+ * 教师默认只看自己批过的；持 review:assign（组长/管理员）可看全部。
+ */
+router.get("/exams/:examId/recheck/crops", requireExamAccess, async (req, res, next) => {
+  try {
+    const examId = Number(req.params.examId);
+    if (!Number.isFinite(examId)) {
+      res.status(400).json({ message: "Invalid examId" });
+      return;
+    }
+    const blockId = typeof req.query.blockId === "string" ? req.query.blockId.trim() : "";
+    const keyword = typeof req.query.keyword === "string" ? req.query.keyword.trim() : "";
+    const mineOnly = String(req.query.mine ?? "1") !== "0";
+    const canSeeOthers = isReviewLeader(req.user);
+    const rows = await listRecheckItems({
+      examId,
+      blockId: blockId || undefined,
+      teacherId: mineOnly && !canSeeOthers ? Number(req.user!.id) : null,
+      studentKeyword: keyword || undefined
+    });
+    res.json({ ok: true, rows, canRecheckOthers: canSeeOthers });
+  } catch (err: any) {
+    res.status(500).json({ message: err?.message ?? "读取回评列表失败" });
+  }
+});
+
+/**
+ * POST /api/review/exams/:examId/recheck/:cropId — 提交回评
+ * body: { scores?: [{questionNumber,score,scoreType,maxScore}], blockTotalScore?, reason? }
+ */
+router.post(
+  "/exams/:examId/recheck/:cropId",
+  requireExamAccess,
+  requirePermission(PERMISSIONS.REVIEW_RECHECK),
+  async (req, res, next) => {
+    try {
+      const examId = Number(req.params.examId);
+      const cropId = String(req.params.cropId ?? "").trim();
+      if (!Number.isFinite(examId) || !cropId) {
+        res.status(400).json({ message: "参数无效" });
+        return;
+      }
+      const scores = Array.isArray(req.body?.scores) ? req.body.scores as ReviewSubmitScoreInput[] : [];
+      const blockTotalScore = typeof req.body?.blockTotalScore === "number" ? req.body.blockTotalScore : undefined;
+      const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 200) : "";
+      if (scores.length === 0 && blockTotalScore == null) {
+        res.status(400).json({ message: "请提供分数数据" });
+        return;
+      }
+      const canRecheckOthers = isReviewLeader(req.user);
+      const result = await submitReviewRecheck({
+        examId,
+        cropId,
+        scores,
+        blockTotalScore,
+        reason,
+        userId: Number(req.user!.id),
+        canRecheckOthers
+      });
+      res.json({ ok: true, data: result });
+    } catch (error) {
+      if (error instanceof ReviewValidationError) {
+        res.status(422).json({ message: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+);
+
 // GET /api/review/exams/:examId/trace — 阅卷溯源
 router.get("/exams/:examId/trace", requireExamAccess, async (req, res, next) => {
   try {
@@ -215,3 +318,4 @@ router.get("/exams/:examId/trace", requireExamAccess, async (req, res, next) => 
 });
 
 export default router;
+

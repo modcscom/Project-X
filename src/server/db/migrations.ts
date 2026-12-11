@@ -1511,6 +1511,58 @@ MIGRATIONS.push({ version: 80, name: "answer-card-template", up(db) {
   addColumnIfMissing(db, "answer_cards", "template_note", "TEXT");
 } });
 
+// v81：权限重构（阅卷教师只阅卷）。
+// 1) users.permissions_extra：按人追加权限（管理员可给个别教师开 card:write / score:edit 等）。
+// 2) teacher 角色收回 card:write / exam:write / grade:write，改为 review:read / review:grade / review:recheck。
+//    只改默认角色行，不动管理员（"*"）与学生（score:read）。
+MIGRATIONS.push({ version: 81, name: "review-permission-split", up(db) {
+  addColumnIfMissing(db, "users", "permissions_extra", "TEXT");
+  const row = db.prepare("SELECT id, permissions FROM roles WHERE name = 'teacher'").get() as
+    | { id: number; permissions: string | null }
+    | undefined;
+  if (!row) return;
+  let perms: string[] = [];
+  try {
+    const parsed = row.permissions ? JSON.parse(row.permissions) : [];
+    if (Array.isArray(parsed)) perms = parsed.map(String);
+  } catch {
+    perms = [];
+  }
+  if (perms.length === 0) {
+    perms = ["card:read", "exam:read", "grade:read", "scan:upload", "review:read", "review:grade", "review:recheck"];
+  } else {
+    const revoked = new Set(["card:write", "exam:write", "grade:write"]);
+    perms = perms.filter((p) => !revoked.has(p));
+    for (const granted of ["scan:upload", "review:read", "review:grade", "review:recheck"]) {
+      if (!perms.includes(granted)) perms.push(granted);
+    }
+  }
+  db.prepare("UPDATE roles SET permissions = ? WHERE id = ?").run(JSON.stringify(perms), row.id);
+  console.log("[DB] v81 teacher permissions ->", perms.join(","));
+} });
+
+// v82：回评（复核改分）审计。回评 = 对已批完的切块重新打分，
+// 必须留痕：谁改的、原分多少、新分多少、改分理由。
+MIGRATIONS.push({ version: 82, name: "review-rechecks", up(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS review_rechecks (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id         INTEGER NOT NULL,
+      crop_id         TEXT NOT NULL,
+      student_id      INTEGER,
+      block_id        TEXT,
+      reviewer_id     INTEGER NOT NULL,
+      old_score       REAL,
+      new_score       REAL,
+      old_questions   TEXT,
+      new_questions   TEXT,
+      reason          TEXT,
+      created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_review_rechecks_exam ON review_rechecks (exam_id, block_id)");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1533,3 +1585,4 @@ export function runMigrations(db: Database.Database): void {
     console.log(`[DB] Migration ${migration.version}: ${migration.name}`);
   }
 }
+

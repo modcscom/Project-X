@@ -8,7 +8,7 @@
 import type express from "express";
 import { getMysqlDb, type DbAdapter } from "../../../server/db";
 import { ScoreRepository } from "../../../server/repositories/ScoreRepository";
-import { roleHasPermission, PERMISSIONS, ROLE_NAMES } from "../../../server/auth/permissions";
+import { userHasPermission, PERMISSIONS, ROLE_NAMES } from "../../../server/auth/permissions";
 import { isAuthEnforced } from "../../../server/lib/authEnforce";
 
 // P0-5 (C-S3): 模块级鉴权状态，由 createApp 初始化时设置
@@ -36,7 +36,7 @@ export function makeGate(enforce: boolean, readPerm: string, writePerm: string) 
       return;
     }
     const required = req.method === "GET" || req.method === "HEAD" ? readPerm : writePerm;
-    if (!roleHasPermission(req.user.role_id, required)) {
+    if (!userHasPermission(req.user, required)) {
       res.status(403).json({ message: "权限不足：当前账号没有执行此操作的权限。" });
       return;
     }
@@ -521,7 +521,7 @@ export function requirePermissionCompat(permission: string) {
       next();
       return;
     }
-    if (!roleHasPermission(req.user.role_id, permission)) {
+    if (!userHasPermission(req.user, permission)) {
       res.status(403).json({ message: "权限不足：当前账号没有执行此操作的权限。" });
       return;
     }
@@ -554,9 +554,9 @@ export function isStudentAccount(user?: { role_name?: string } | null): boolean 
  * 教师权限矩阵 `teacher_permissions` 不参与这个门。
  * 未开启强制鉴权的单机模式没有身份，保持放行。
  */
-export function canWriteGradingSelfSettings(user?: { role_id: number } | null): boolean {
+export function canWriteGradingSelfSettings(user?: { role_id: number; permissions_extra?: unknown } | null): boolean {
   if (!user) return !authEnforced;
-  return roleHasPermission(user.role_id, PERMISSIONS.GRADE_WRITE);
+  return userHasPermission(user, PERMISSIONS.REVIEW_GRADE);
 }
 
 /**

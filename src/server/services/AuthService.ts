@@ -1,6 +1,6 @@
 import { UserRepository, type UserRecord } from "../repositories/UserRepository";
 import { verifyPassword, hashPassword, getMysqlDb, removeBootstrapAdminFile } from "../db";
-import { permissionsForRole } from "../auth/permissions";
+import { permissionsForUser, parsePermissionsExtra } from "../auth/permissions";
 import { validateUserChosenPassword } from "../auth/passwordPolicy";
 import { revokeAllMediaTickets, revokeMediaTicketsForUser } from "./mediaTicket";
 import { randomBytes, createHash } from "node:crypto";
@@ -13,6 +13,8 @@ export interface LoginResult {
   user?: Omit<UserRecord, "password_hash">;
   token?: string;
   permissions?: string[];
+  /** v81：按人追加的权限（供前端展示「额外授权」） */
+  permissionsExtra?: string[];
   message?: string;
   passwordChangeRequired?: boolean;
 }
@@ -188,7 +190,8 @@ export class AuthService {
       success: true,
       user: safeUser,
       token,
-      permissions: permissionsForRole(user.role_id),
+      permissions: permissionsForUser(user),
+      permissionsExtra: parsePermissionsExtra((user as any).permissions_extra),
       message: "登录成功",
       passwordChangeRequired: Boolean(user.password_change_required)
     };

@@ -7,7 +7,7 @@ import { apiKeyAuth } from "./api-key";
 import { authMiddleware, requirePermission } from "./auth";
 import { PERMISSIONS } from "../auth/permissions";
 
-const gradeWrite = requirePermission(PERMISSIONS.GRADE_WRITE);
+const gradeWrite = requirePermission(PERMISSIONS.SCAN_UPLOAD);
 
 /** API Key 优先；无 Key 时走 JWT + GRADE_WRITE（须已登录且有写权限） */
 export async function dualAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -52,3 +52,4 @@ export function makeScannerAuth(enforceAuth: boolean) {
     });
   };
 }
+

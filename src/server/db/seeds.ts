@@ -9,11 +9,12 @@ export function seedDefaultData(db: Database.Database): void {
     insertRole.run(1, "admin", "管理员", JSON.stringify(["*"]));
     insertRole.run(2, "teacher", "教师", JSON.stringify([
       "card:read",
-      "card:write",
       "exam:read",
-      "exam:write",
       "grade:read",
-      "grade:write"
+      "scan:upload",
+      "review:read",
+      "review:grade",
+      "review:recheck"
     ]));
     insertRole.run(3, "student", "学生", JSON.stringify(["score:read"]));
     console.log("[DB] Default roles inserted");
