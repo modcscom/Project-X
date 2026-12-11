@@ -222,7 +222,8 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   ];
   // 考号（准考证号）按格显示：默认按格，格数可调（1~16，默认 9 格）
   const examNumberBoxes = info.examNumberStyle !== "line";
-  const examNumberDigits = Math.max(1, Math.min(16, Math.round(Number(info.examNumberDigits) || 9)));
+  // 考号位数：老卡/同步缺字段时回落到学号位数，最后才用 9，避免按 9 行排涂号区把整卡多撑一页。
+  const examNumberDigits = Math.max(1, Math.min(16, Math.round(Number(info.examNumberDigits ?? info.studentNumberDigits) || 9)));
   // 座位号只有 2 位数字：考号格不超过 5 格时并到考号同一行右侧，
   // 考号格一多（>5）一行放不下，座位号自动换行单独占一行。
   const seatShareExamRow = showSeat && showExamNumber && examNumberBoxes && examNumberDigits <= 5;
