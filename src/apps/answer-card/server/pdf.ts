@@ -232,7 +232,7 @@ function drawHeader(doc: PDFKit.PDFDocument, page: PageLayout) {
 
 function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   if (!page.studentArea) return;
-  const { infoRect, digitRect, digitCells, digitLabelRect, barcodeRect, barcodeLabel, fieldRows, notesLines, notesY } = page.studentArea;
+  const { infoRect, digitRect, digitCells, handCells, digitLabelRect, barcodeRect, barcodeLabel, fieldRows, notesLines, notesY } = page.studentArea;
   drawRect(doc, infoRect, { stroke: "#333", lineWidth: 0.25 });
   fieldRows.forEach((row) => {
     drawText(doc, row.label, row.labelX, row.labelY, 9);
@@ -281,6 +281,8 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
     .lineTo(pt(digitRect.x + labelColW), pt(digitRect.y + digitRect.height))
     .stroke();
 
+  // 最左一列手写格（每行一个），「考号」标签在它们上方
+  (handCells ?? []).forEach((cell) => drawRect(doc, cell, { stroke: "#333", lineWidth: 0.15 }));
   digitCells.forEach((cell) => {
     drawRect(doc, cell.rect, { stroke: "#333", lineWidth: 0.15 });
     drawCenteredText(doc, String(cell.digit), cell.rect.x, cell.rect.y - 0.15, cell.rect.width, 5.5);

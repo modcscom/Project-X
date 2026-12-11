@@ -255,6 +255,9 @@ CREATE TABLE IF NOT EXISTS subjective_question_images (
     width_mm       REAL,
     height_mm      REAL,
     align          TEXT DEFAULT 'left',         -- left / center / right
+    offset_x_mm    REAL DEFAULT 0,              -- 相对基准的水平微调（mm）
+    offset_y_mm    REAL DEFAULT 0,              -- 相对基准的垂直微调（mm）
+    border         INTEGER DEFAULT 0,           -- 是否给题图画外框
     sort_order     INTEGER DEFAULT 0
 );
 

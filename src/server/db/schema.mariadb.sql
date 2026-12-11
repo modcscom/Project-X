@@ -268,6 +268,9 @@ CREATE TABLE IF NOT EXISTS subjective_question_images (
     width_mm       DOUBLE,
     height_mm      DOUBLE,
     align          VARCHAR(20) DEFAULT 'left',
+    offset_x_mm    DOUBLE DEFAULT 0,
+    offset_y_mm    DOUBLE DEFAULT 0,
+    border         TINYINT DEFAULT 0,
     sort_order     INT DEFAULT 0,
     FOREIGN KEY (question_id) REFERENCES subjective_questions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

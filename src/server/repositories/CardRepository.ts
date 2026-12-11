@@ -245,9 +245,10 @@ export class CardRepository {
           for (let ii = 0; ii < q.images.length; ii++) {
             const img = q.images[ii];
             await tx.run(
-              `INSERT INTO subjective_question_images (question_id, asset_id, original_name, width_mm, height_mm, align, sort_order)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              q.id, img.assetId, img.originalName, img.widthMm, img.heightMm, img.align ?? "left", ii
+              `INSERT INTO subjective_question_images (question_id, asset_id, original_name, width_mm, height_mm, align, offset_x_mm, offset_y_mm, border, sort_order)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              q.id, img.assetId, img.originalName, img.widthMm, img.heightMm, img.align ?? "left",
+              img.offsetXMm ?? 0, img.offsetYMm ?? 0, img.border ? 1 : 0, ii
             );
           }
         }
@@ -335,7 +336,13 @@ export class CardRepository {
           blanks: q.blanks_count ? { count: q.blanks_count, widthMm: q.blanks_width_mm, heightMm: q.blanks_height_mm, labelStyle: q.blanks_label_style ?? undefined, items: q.blanks_items_json ? JSON.parse(q.blanks_items_json) : undefined } : undefined,
           breakBefore: q.break_before === 1 ? true : undefined,
           fullRow: q.full_row === 1 ? true : undefined,
-          images: images.map((img: any) => ({ assetId: img.asset_id, originalName: img.original_name, widthMm: img.width_mm, heightMm: img.height_mm, align: img.align }))
+          images: images.map((img: any) => ({
+            assetId: img.asset_id, originalName: img.original_name, widthMm: img.width_mm, heightMm: img.height_mm, align: img.align,
+            // 偏移只在非 0 时回传，避免给老卡片塞一堆 0 让 JSON 变长
+            ...(img.offset_x_mm ? { offsetXMm: img.offset_x_mm } : {}),
+            ...(img.offset_y_mm ? { offsetYMm: img.offset_y_mm } : {}),
+            ...(img.border ? { border: true } : {})
+          }))
         };
       }));
       persistedBlocks.push({

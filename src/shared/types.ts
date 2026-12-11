@@ -359,6 +359,8 @@ export type StudentAreaLayout = {
   infoRect: Rect;
   digitRect: Rect;
   digitCells: Array<{ digitIndex: number; digit: number; rect: Rect }>;
+  /** 涂号区最左一列的手写格（每行一个，上方标「考号」），digitCells 为空时不输出 */
+  handCells?: Rect[];
   /** 涂号区左侧那一列（竖排「考号」两字），digitCells 为空时不输出 */
   digitLabelRect?: Rect;
   /** 条码粘贴区虚线框（markMode 含 barcode 时），渲染层画虚线框 + 提示文字 */

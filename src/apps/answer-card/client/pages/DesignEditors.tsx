@@ -1801,6 +1801,9 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
       {hasDigits && (
         <line x1={separatorX} y1={rowTops[0] ?? area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
       )}
+      {(area.handCells ?? []).map((cell, index) => (
+        <rect key={`hand_${index}`} {...cell} fill="#fff" stroke="#333" strokeWidth="0.15" />
+      ))}
       {area.digitCells.map((cell) => (
         <g key={`${cell.digitIndex}_${cell.digit}`}>
           <rect {...cell.rect} fill="#fff" stroke="#333" strokeWidth="0.15" />

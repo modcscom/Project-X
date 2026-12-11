@@ -1458,6 +1458,14 @@ MIGRATIONS.push({ version: 75, name: "subjective-block-frame-all", up(db) {
   addColumnIfMissing(db, "subjective_blocks", "frame_all", "INTEGER DEFAULT 0");
 } });
 
+// v76：题图落位参数（水平/垂直微调、是否画外框）落库。此前只存宽高与对齐，
+// 设计器里的「↔/↕ 偏移」和「外框」勾选保存后被丢弃，重开即丢。
+MIGRATIONS.push({ version: 76, name: "question-image-offset", up(db) {
+  addColumnIfMissing(db, "subjective_question_images", "offset_x_mm", "REAL DEFAULT 0");
+  addColumnIfMissing(db, "subjective_question_images", "offset_y_mm", "REAL DEFAULT 0");
+  addColumnIfMissing(db, "subjective_question_images", "border", "INTEGER DEFAULT 0");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

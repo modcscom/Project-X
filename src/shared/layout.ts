@@ -190,9 +190,6 @@ function wrapNotesLines(text: string, innerWidthMm: number, sizePt = 8): string[
 
 function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): StudentAreaLayout {
   const info = card.studentInfo;
-  const rowCount = Math.max(1, info.studentNumberDigits);
-  // 涂号位数多时（10 位以上）压低行高，避免信息栏占掉半页
-  const rowH = rowCount > 10 ? 4.0 : 4.8;
   // 身份信息载体：fill=涂考号 / barcode=条码粘贴处 / none=都不显示。
   // 涂号区与条码区互斥（贴条码就不再印涂号格）。
   // 未定义 markMode 时按旧开关推断：条码开关优先，其次 showStudentNumber（默认显示涂号）。
@@ -229,6 +226,10 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   // 座位号只有 2 位数字：考号格不超过 5 格时并到考号同一行右侧，
   // 考号格一多（>5）一行放不下，座位号自动换行单独占一行。
   const seatShareExamRow = showSeat && showExamNumber && examNumberBoxes && examNumberDigits <= 5;
+  // 涂号区的行数＝要涂的位数：涂的是考号，所以跟「考号格数」走（旧版误用学号位数，
+  // 导致设 12 位只印出学号那几行）。行高按位数压缩，位数多时不让信息栏吃掉半页。
+  const rowCount = Math.max(1, examNumberBoxes ? examNumberDigits : Math.max(1, info.studentNumberDigits));
+  const rowH = rowCount > 10 ? 4.0 : 4.8;
   if (showSeat && !seatShareExamRow) textFields.push({ label: "座位号", flag: true });
   const enabledFields = textFields.filter((field) => field.flag);
   // 学生信息行：行距 7.5mm（原 12mm 时 4 行要 50mm 以上，一行题都没地方排）
@@ -243,7 +244,20 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const rawNotes = showNotes ? (info.notesText || DEFAULT_STUDENT_NOTES) : "";
   // 右侧既没涂号区也没条码区时整行都空着：信息栏拉满整行，字段改横排一行
   const hasRightPane = showStudentNumber || showBarcode;
-  const infoWidth = hasRightPane ? (IS_A3 ? 48 : 66) : BODY_WIDTH;
+  // 涂号区宽度按内容定：手写列 + 10 列数字格（每列 7.4mm），剩余宽度留给信息区，
+  // 这样数字格不会拉得很散，信息区的考号格也有余量。
+  const DIGIT_LABEL_W = 8.3;
+  const DIGIT_COL_W = 7.4;
+  const DIGIT_GRID_TOP = 7;
+  const digitContentW = DIGIT_LABEL_W + DIGIT_COL_W * 10 + 3;
+  const digitPaneW = showStudentNumber ? Math.min(digitContentW, BODY_WIDTH - 60) : 0;
+  const infoWidth = hasRightPane
+    ? showStudentNumber
+      ? BODY_WIDTH - digitPaneW - 4
+      : IS_A3
+        ? 48
+        : 66
+    : BODY_WIDTH;
   const notesInnerW = infoWidth - 14;
   const notesLines = showNotes ? wrapNotesLines(rawNotes, notesInnerW) : [];
   const notesLineH = 4.2;
@@ -307,13 +321,15 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
       lineY
     };
     // 座位号方格：考号格不超过 5 格时贴在考号行右侧（考号线缩短、右侧写「座号：」），
-    // 否则座位号已单独成行，这里只画两格跟在标签后
+    // 否则座位号已单独成行——此时两格紧跟标签左侧对齐，不再固定缩到 31mm 处
     if (seatShareExamRow ? field.label === "考号" : field.label === "座位号") {
       const shareRow = field.label === "考号";
       // 考号按格时格子会往右占，座号标签跟着右移到格子后面，避免压字；
       // 9pt「座号：」约 9.5mm 宽，两格 11.6mm，信息栏内宽 66mm 刚好收在框内。
       const seatLabelX = MARGIN_X + (shareRow ? (examNumberBoxes ? 42.5 : 34) : 31);
-      const boxesX = MARGIN_X + (shareRow ? (examNumberBoxes ? 51.5 : 45) : 31);
+      const boxesX = shareRow
+        ? MARGIN_X + (examNumberBoxes ? 51.5 : 45)
+        : MARGIN_X + 18 + 12.5;
       if (shareRow) row.lineX2 = MARGIN_X + (examNumberBoxes ? 41 : 32);
       else row.lineX2 = row.lineX1;
       row.seatLabel = { text: shareRow ? "座号：" : "", x: seatLabelX, y: labelY };
@@ -353,34 +369,36 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   );
   const areaHeight = Math.max(digitAreaHeight, infoAreaHeight);
   const infoRect = rect(MARGIN_X, y, infoWidth, areaHeight);
-  // 右侧区：涂号区 + 条码区（可只开其一）。digitRect 宽 0 时 firstBodyY 会跳过涂号区。
+  // 右侧区：涂号区 + 条码区（互斥）。digitRect 宽 0 时 firstBodyY 会跳过涂号区。
   const rightX = MARGIN_X + infoWidth + 4;
   const rightW = BODY_WIDTH - infoWidth - 4;
   const barcodeW = showBarcode
     ? Math.max(16, Math.min(info.barcodeWidthMm ?? 42, rightW))
     : 0;
   const barcodeH = showBarcode ? Math.max(8, Math.min(info.barcodeHeightMm ?? 18, areaHeight - 2)) : 0;
-  const digitWidth = showStudentNumber ? rightW : 0;
+  const digitWidth = digitPaneW;
   const digitRect = rect(rightX, y, digitWidth, areaHeight);
   const barcodeRect = showBarcode
     ? rect(rightX + rightW - barcodeW, y + (areaHeight - barcodeH) / 2, barcodeW, barcodeH)
     : undefined;
   const digitCells: StudentAreaLayout["digitCells"] = [];
-  const cellW = 4.6;
-  const cellH = 2.8;
-  // 涂号区：顶部保留「填涂号区」标题（7mm），左侧第一列原来是空白，现在竖排写「考号」。
-  const DIGIT_LABEL_W = 8.3;
-  const DIGIT_GRID_TOP = 7;
-  const startX = digitRect.x + 13;
-  const usableW = Math.max(20, digitRect.width - 18);
-  const colGap = usableW / 10;
+  const handCells: Rect[] = [];
+  const cellGap = 0.8;
+  const usableW = Math.max(20, digitRect.width - DIGIT_LABEL_W - 3);
+  // 数字格按列宽均分（相邻共边），不再固定 4.6mm 小格居中留大片空隙
+  const cellW = Math.max(3.4, (usableW - cellGap * 9) / 10);
+  const cellH = Math.min(3.4, rowH - 1.2);
+  const startX = digitRect.x + DIGIT_LABEL_W + 0.6;
   const extraTop = Math.max(0, areaHeight - DIGIT_GRID_TOP - rowCount * rowH) / 2;
   const startY = digitRect.y + DIGIT_GRID_TOP + extraTop;
 
   if (showStudentNumber) {
     for (let digitIndex = 0; digitIndex < rowCount; digitIndex += 1) {
+      const rowTop = startY + digitIndex * rowH;
+      // 最左一列：每行一个空格，留给学生手写考号（上方有「考号」标签）
+      handCells.push(rect(digitRect.x + 0.6, rowTop, DIGIT_LABEL_W - 1.2, cellH));
       for (let digit = 0; digit <= 9; digit += 1) {
-        const cell = rect(startX + digit * colGap, startY + digitIndex * rowH, cellW, cellH);
+        const cell = rect(startX + digit * (cellW + cellGap), rowTop, cellW, cellH);
         digitCells.push({ digitIndex, digit, rect: cell });
         page.elements.push({
           id: `p${page.pageNumber}_student_${digitIndex}_${digit}`,
@@ -394,13 +412,13 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   }
 
   page.studentArea = {
-    infoRect,
+    infoRect: rect(MARGIN_X, y, infoWidth, areaHeight),
     digitRect,
     digitCells,
+    ...(handCells.length > 0 ? { handCells } : {}),
     ...(digitCells.length > 0
       ? {
-          // 「考号」标签放在最左一列空白格的上方（与「填涂号区」标题同一行），
-          // 那一列的格子保留，留给学生手写考号
+          // 「考号」标签放在最左一列手写格的上方（与「填涂号区」标题同一行）
           digitLabelRect: rect(digitRect.x + 0.4, digitRect.y + 1.3, DIGIT_LABEL_W, 4.8)
         }
       : {}),
