@@ -2,7 +2,7 @@
 // 流程：选文件 → 服务端解析（规则解析，不写库）→ 预览「原分值 → 新分值」→ 教师可改 → 应用。
 import { useRef, useState } from "react";
 import { FileUp, Sparkles, TriangleAlert } from "lucide-react";
-import { fetchJson } from "../auth/api";
+import { authFetch, fetchJson } from "../auth/api";
 import { Button, Input, Panel } from "../components/ui/v2";
 
 type ParsedQuestion = { number: number; score: number; blanks?: number; answer?: string };
@@ -58,7 +58,8 @@ export function AnswerKeyScorePanel({ cardId, onApplied }: { cardId: string; onA
     try {
       const form = new FormData();
       form.append("file", file);
-      const response = await fetch(`/api/cards/${encodeURIComponent(cardId)}/answer-key-scores/parse`, {
+      // 走 authFetch：同源 cookie / 跨源 Bearer / API base 都由它统一处理
+      const response = await authFetch(`/api/cards/${encodeURIComponent(cardId)}/answer-key-scores/parse`, {
         method: "POST",
         body: form,
       });
