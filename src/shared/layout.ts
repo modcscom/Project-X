@@ -1020,10 +1020,13 @@ function addSubjectiveQuestion(
   question: SubjectiveQuestion,
   blockTitle: string,
   y: number,
-  columnRect?: Rect
+  columnRect?: Rect,
+  rowTitleHeight = 0
 ): number {
   const questionHeight = subjectiveQuestionHeight(question, columnRect?.width ?? BODY_WIDTH);
-  const titleH = blockTitle ? titleHeight() : 0;
+  // 多列时标题只画在该行第一列，但整行共用的标题高度要让每一列都让位，
+  // 否则同排的小题框顶会高低不齐（第一列下移、后续列贴着行顶）。
+  const titleH = blockTitle ? titleHeight() : rowTitleHeight;
   const height = activeLayoutVersion >= 2 ? questionHeight + titleH : questionHeight;
   // 多列排版（block.columns > 1）时由调用方传入本小题的列矩形；
   // 单列时保持原行为：整个版心宽。
@@ -1576,7 +1579,7 @@ function layoutSubjectiveBlock(
     const rowY = getY();
     rowQuestions.forEach((question, index) => {
       const x = MARGIN_X + index * (colW + SUBJECTIVE_COLUMN_GAP);
-      addSubjectiveQuestion(getPage(), block, question, index === 0 ? title : "", rowY, rect(x, rowY, colW, rowHeight));
+      addSubjectiveQuestion(getPage(), block, question, index === 0 ? title : "", rowY, rect(x, rowY, colW, rowHeight), titleH);
     });
     setY(rowY + rowHeight + 4);
     firstRow = false;
