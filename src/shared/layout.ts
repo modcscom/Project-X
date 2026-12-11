@@ -630,8 +630,8 @@ const V2_SCORE_CELL_STEP = 5.6;
 const V2_SCORE_CELL_WIDTH = 5;
 const V2_SCORE_CELL_HEIGHT = 4;
 const V2_SCORE_HEADER_HEIGHT = 6;
-const BLANK_BLOCK_INSET_X = 6;
-const BLANK_BLOCK_INSET_Y = 3;
+const BLANK_BLOCK_INSET_X = 4;
+const BLANK_BLOCK_INSET_Y = 2;
 const BLANK_ITEM_GAP_X = 1.6;
 const BLANK_ITEM_ROW_HEIGHT = 11;
 const BLANK_NUMBER_WIDTH = 8;
@@ -727,7 +727,7 @@ function blankAnnotationWidth(text?: string): number {
 
 function blankLabelWidth(question: SubjectiveQuestion, index: number): number {
   const label = blankLineSpecs(question)[index]?.label ?? "";
-  return label ? label.length * 1.8 + 0.8 : 0;
+  return label ? label.length * 1.5 + 0.5 : 0;
 }
 
 function maxBlankLabelWidth(question: SubjectiveQuestion): number {
@@ -735,23 +735,43 @@ function maxBlankLabelWidth(question: SubjectiveQuestion): number {
 }
 
 /**
+ * 题号槽宽：按块内最大题号字符数估算。
+ * 题号渲染在单元格左内边 3mm、8pt 左对齐，一位数只需 ~5mm，
+ * 原来固定 8mm 会在每个小题前面白出一条（两位数题号才需要更宽）。
+ */
+function blankNumberSlotWidth(questions: SubjectiveQuestion[]): number {
+  const maxChars = Math.max(1, ...questions.map((question) => String(question.number ?? "").length));
+  return 2.8 + maxChars * 1.55 + 0.4;
+}
+
+/**
  * 填空题块：返回每个空的实际横线宽度（mm）。
  * 优先使用逐空自定义宽度；整列放不下时按比例整体缩小，且不低于最小线宽。
  */
-function blankColumnLineWidths(question: SubjectiveQuestion, columnW: number, labelSlotWidth: number): number[] {
+function blankColumnLineWidths(
+  question: SubjectiveQuestion,
+  columnW: number,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): number[] {
   const specs = blankLineSpecs(question);
   const blankCount = specs.length;
   if (blankCount === 0) return [];
   const labelWidth = labelSlotWidth * blankCount;
   const annoWidth = specs.reduce((sum, spec) => sum + blankAnnotationWidth(spec.rightAnnotation), 0);
   const available =
-    columnW - BLANK_NUMBER_WIDTH - labelWidth - annoWidth - BLANK_INNER_GAP_X * blankCount - 2;
+    columnW - numberSlotWidth - labelWidth - annoWidth - BLANK_INNER_GAP_X * blankCount - 2;
   const totalRequested = specs.reduce((sum, spec) => sum + Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm), 0);
   const scale = totalRequested > 0 ? Math.min(1, Math.max(0, available) / totalRequested) : 1;
   return specs.map((spec) => Math.max(BLANK_MIN_LINE_WIDTH, round(spec.widthMm * scale)));
 }
 
-function blankQuestionFitsColumn(question: SubjectiveQuestion, columnW: number, labelSlotWidth: number): boolean {
+function blankQuestionFitsColumn(
+  question: SubjectiveQuestion,
+  columnW: number,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): boolean {
   const specs = blankLineSpecs(question);
   const blankCount = specs.length;
   const labelWidth = labelSlotWidth * blankCount;
@@ -761,7 +781,7 @@ function blankQuestionFitsColumn(question: SubjectiveQuestion, columnW: number, 
     0
   );
   const needed =
-    BLANK_NUMBER_WIDTH + labelWidth + annoWidth + minLineWidth + BLANK_INNER_GAP_X * blankCount + 2;
+    numberSlotWidth + labelWidth + annoWidth + minLineWidth + BLANK_INNER_GAP_X * blankCount + 2;
   return needed <= columnW;
 }
 
@@ -802,22 +822,30 @@ function fillBlankRowGap(block?: SubjectiveBlock): number {
   return Math.max(0, Math.min(BLANK_FLOW_ROW_GAP_MAX, raw));
 }
 
-/** 该小题按自身设定宽度排下所需的宽度（题号 + 各空标签/横线/批注 + 每空后间距）。 */
-function blankQuestionIdealWidth(question: SubjectiveQuestion, labelSlotWidth: number): number {
+/** 该小题按自身设定宽度排下所需的宽度（题号槽 + 各空标签/横线/批注 + 每空后间距）。 */
+function blankQuestionIdealWidth(
+  question: SubjectiveQuestion,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): number {
   const specs = blankLineSpecs(question);
-  if (specs.length === 0) return BLANK_NUMBER_WIDTH + 2;
+  if (specs.length === 0) return numberSlotWidth + 2;
   const items = specs.reduce(
     (sum, spec) =>
       sum + labelSlotWidth + Math.max(8, spec.widthMm) + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
     0
   );
-  return BLANK_NUMBER_WIDTH + items + 3;
+  return numberSlotWidth + items + 3;
 }
 
 /** 该小题压到最小线宽后仍能排下的宽度；剩余宽度小于它就换行，避免横线被压成一点。 */
-function blankQuestionNeededWidth(question: SubjectiveQuestion, labelSlotWidth: number): number {
+function blankQuestionNeededWidth(
+  question: SubjectiveQuestion,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): number {
   const specs = blankLineSpecs(question);
-  if (specs.length === 0) return BLANK_NUMBER_WIDTH + 2;
+  if (specs.length === 0) return numberSlotWidth + 2;
   const items = specs.reduce(
     (sum, spec) =>
       sum +
@@ -827,17 +855,21 @@ function blankQuestionNeededWidth(question: SubjectiveQuestion, labelSlotWidth: 
       BLANK_INNER_GAP_X,
     0
   );
-  return BLANK_NUMBER_WIDTH + items + 3;
+  return numberSlotWidth + items + 3;
 }
 
 type BlankFlowItem = { question: SubjectiveQuestion; width: number; stretch?: boolean };
 type BlankFlowRow = { items: BlankFlowItem[]; height: number; gapAfter: number };
 
 /** 小题宽度的两段式拆分：fixed 段（题号/标签/批注/间距）不缩，line 段（横线）按比例缩。 */
-function blankQuestionWidthParts(question: SubjectiveQuestion, labelSlotWidth: number): { fixed: number; line: number } {
+function blankQuestionWidthParts(
+  question: SubjectiveQuestion,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): { fixed: number; line: number } {
   const specs = blankLineSpecs(question);
   const fixed =
-    BLANK_NUMBER_WIDTH +
+    numberSlotWidth +
     specs.reduce(
       (sum, spec) => sum + labelSlotWidth + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
       0
@@ -858,10 +890,11 @@ function blankFlowRows(
   labelSlotWidth: number,
   block?: SubjectiveBlock
 ): BlankFlowRow[] {
+  const numberSlotWidth = blankNumberSlotWidth(questions);
   if (fillBlankLayoutMode(block) === "grid") {
     const columns = blankBlockColumnCount(questions);
     const columnW = (usableWidth - BLANK_ITEM_GAP_X * (columns - 1)) / columns;
-    const heights = blankRowHeights(questions, columns, columnW, labelSlotWidth);
+    const heights = blankRowHeights(questions, columns, columnW, labelSlotWidth, numberSlotWidth);
     const rows: BlankFlowRow[] = [];
     for (let start = 0; start < questions.length; start += columns) {
       rows.push({
@@ -881,7 +914,7 @@ function blankFlowRows(
     if (current.length === 0) return;
     // 行内统一缩放：整行按设定宽度放不下时，只压横线（fixed 段含题号/标签不动），
     // 同一行的小题一起铺满整行；独占整行的题则反向拉伸横线，像标准卡末题那样排长线。
-    const parts = current.map((item) => blankQuestionWidthParts(item.question, labelSlotWidth));
+    const parts = current.map((item) => blankQuestionWidthParts(item.question, labelSlotWidth, numberSlotWidth));
     const gaps = BLANK_FLOW_ITEM_GAP_X * (current.length - 1);
     const fixedSum = parts.reduce((sum, part) => sum + part.fixed, 0);
     const lineSum = parts.reduce((sum, part) => sum + part.line, 0);
@@ -899,7 +932,9 @@ function blankFlowRows(
       }));
     }
     const height = Math.max(
-      ...current.map((item) => fillBlankCellHeight(item.question, item.width, labelSlotWidth, true))
+      ...current.map((item) =>
+        fillBlankCellHeight(item.question, item.width, labelSlotWidth, true, numberSlotWidth)
+      )
     );
     rows.push({ items: current, height, gapAfter: rowGap });
     current = [];
@@ -907,8 +942,8 @@ function blankFlowRows(
   };
 
   for (const question of questions) {
-    const ideal = Math.min(usableWidth, blankQuestionIdealWidth(question, labelSlotWidth));
-    const needed = Math.min(usableWidth, blankQuestionNeededWidth(question, labelSlotWidth));
+    const ideal = Math.min(usableWidth, blankQuestionIdealWidth(question, labelSlotWidth, numberSlotWidth));
+    const needed = Math.min(usableWidth, blankQuestionNeededWidth(question, labelSlotWidth, numberSlotWidth));
     const forceOwnRow = question.fullRow === true || ideal >= usableWidth - 0.01;
     if (question.breakBefore === true) flush();
     if (forceOwnRow) {
@@ -921,8 +956,8 @@ function blankFlowRows(
       // 能否与本行共存：按「整行联合压缩」判断，压缩比跌破下限才换行。
       // 逐题 needed 相加会过于保守，导致明明能压进同一行的题被推到下一行。
       const parts = current
-        .map((item) => blankQuestionWidthParts(item.question, labelSlotWidth))
-        .concat([blankQuestionWidthParts(question, labelSlotWidth)]);
+        .map((item) => blankQuestionWidthParts(item.question, labelSlotWidth, numberSlotWidth))
+        .concat([blankQuestionWidthParts(question, labelSlotWidth, numberSlotWidth)]);
       const fixedSum = parts.reduce((sum, part) => sum + part.fixed, 0);
       const lineSum = parts.reduce((sum, part) => sum + part.line, 0);
       const gaps = BLANK_FLOW_ITEM_GAP_X * current.length;
@@ -981,17 +1016,18 @@ function layoutFillBlankCell(
   question: SubjectiveQuestion,
   cellRect: Rect,
   labelSlotWidth: number,
-  pushImageElement?: (image: { assetId: string; originalName?: string; rect: Rect }) => void
+  pushImageElement?: (image: { assetId: string; originalName?: string; rect: Rect }) => void,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
 ): FillBlankCellLayout {
-  const widths = blankColumnLineWidths(question, cellRect.width, labelSlotWidth);
+  const widths = blankColumnLineWidths(question, cellRect.width, labelSlotWidth, numberSlotWidth);
   const specs = blankLineSpecs(question);
   const cellRight = cellRect.x + cellRect.width - 2;
-  const startX = cellRect.x + BLANK_NUMBER_WIDTH;
+  const startX = cellRect.x + numberSlotWidth;
   let cursorY = cellRect.y + 2;
 
   const annotationLines: Array<{ text: string; rect: Rect; runs?: RichTextRun[] }> = [];
   if (question.annotation?.trim()) {
-    const lines = wrapAnnotationLines(question.annotation, Math.max(8, cellRect.width - BLANK_NUMBER_WIDTH - 3));
+    const lines = wrapAnnotationLines(question.annotation, Math.max(8, cellRect.width - numberSlotWidth - 3));
     lines.forEach((line, index) => {
       annotationLines.push({
         text: line.text,
@@ -1060,21 +1096,28 @@ function fillBlankCellHeight(
   question: SubjectiveQuestion,
   columnW: number,
   labelSlotWidth: number,
-  tight = false
+  tight = false,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
 ): number {
-  const cell = layoutFillBlankCell(question, rect(0, 0, columnW, 0), labelSlotWidth);
+  const cell = layoutFillBlankCell(question, rect(0, 0, columnW, 0), labelSlotWidth, undefined, numberSlotWidth);
   const padding = tight ? BLANK_FLOW_CELL_PADDING_Y : 5;
   return Math.max(tight ? 0 : BLANK_ITEM_ROW_HEIGHT, cell.bottom + padding);
 }
 
-function blankRowHeights(questions: SubjectiveQuestion[], columns: number, columnW: number, labelSlotWidth: number): number[] {
+function blankRowHeights(
+  questions: SubjectiveQuestion[],
+  columns: number,
+  columnW: number,
+  labelSlotWidth: number,
+  numberSlotWidth = BLANK_NUMBER_WIDTH
+): number[] {
   const rows = Math.ceil(questions.length / columns);
   const heights: number[] = [];
   for (let row = 0; row < rows; row += 1) {
     let height = 0;
     for (let col = 0; col < columns; col += 1) {
       const question = questions[row * columns + col];
-      if (question) height = Math.max(height, fillBlankCellHeight(question, columnW, labelSlotWidth));
+      if (question) height = Math.max(height, fillBlankCellHeight(question, columnW, labelSlotWidth, false, numberSlotWidth));
     }
     heights.push(height);
   }
@@ -1171,7 +1214,9 @@ function blankSubjectiveSegmentHeight(
   block?: SubjectiveBlock
 ): number {
   const titleH = blockTitle ? titleHeight() : 0;
-  const scoreHeader = includeScoreHeader && blankScoreQuestion(questions)
+  // 只有「真的会画得分格」时才留出顶部高度；关了得分格还留位会让第一行上方空一大块。
+  const scoreQuestion = includeScoreHeader ? blankScoreQuestion(questions) : undefined;
+  const scoreHeader = scoreQuestion && scoreQuestion.scoreGrid?.enabled !== false
     ? (activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : V1_BLANK_SCORE_HEADER_HEIGHT)
     : 0;
   const usableW = BODY_WIDTH - BLANK_BLOCK_INSET_X * 2;
@@ -1357,8 +1402,11 @@ function addBlankSubjectiveSegment(
   const itemAreaW = frameRect.width - BLANK_BLOCK_INSET_X * 2;
   const scoreQuestion = includeScoreHeader ? blankScoreQuestion(questions) : undefined;
   const scoreCellsByQuestionId = new Map<string, Array<{ score: number | null; rect: Rect }>>();
-  const scoreHeader = scoreQuestion ? (activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : V1_BLANK_SCORE_HEADER_HEIGHT) : 0;
+  const scoreHeader = scoreQuestion && scoreQuestion.scoreGrid?.enabled !== false
+    ? (activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : V1_BLANK_SCORE_HEADER_HEIGHT)
+    : 0;
   const blankLabelSlotWidth = Math.max(0, ...questions.map(maxBlankLabelWidth));
+  const blankNumberSlot = blankNumberSlotWidth(questions);
   const rows = blankFlowRows(questions, itemAreaW, blankLabelSlotWidth, block);
 
   if (scoreQuestion && scoreQuestion.scoreGrid?.enabled !== false) {
@@ -1383,7 +1431,7 @@ function addBlankSubjectiveSegment(
           assetId: image.assetId,
           rect: image.rect
         });
-      });
+      }, blankNumberSlot);
 
       page.elements.push({
         id: `p${page.pageNumber}_subj_${block.id}_${question.id}`,
