@@ -42,7 +42,15 @@ type DensitySettings = {
   questionGap: number;
 };
 
-type BlankLineSpec = { label: string; widthMm: number; heightMm: number; rightAnnotation?: string; breakBefore?: boolean };
+type BlankLineSpec = {
+  label: string;
+  widthMm: number;
+  heightMm: number;
+  rightAnnotation?: string;
+  breakBefore?: boolean;
+  /** 属于某小题的第一个空（自带题号）；同一小题并排的后续空为 false */
+  groupStart?: boolean;
+};
 type PlacedBlankLine = BlankLineSpec & { rect: Rect };
 
 const DENSITY: Record<ObjectiveDensity, DensitySettings> = {
@@ -738,19 +746,26 @@ function blankLineSpecs(question: SubjectiveQuestion): BlankLineSpec[] {
   const fallbackHeight = question.blanks?.heightMm ?? 6;
   const items = question.blanks?.items;
   if (items?.length) {
-    return items.map((item, index) => ({
-      label: item.label ?? formatBlankLabel(question.blanks?.labelStyle, index),
-      widthMm: item.widthMm || fallbackWidth,
-      heightMm: item.heightMm || fallbackHeight,
-      rightAnnotation: item.rightAnnotation,
-      breakBefore: item.breakBefore === true
-    }));
+    // 一个小题可以并排多个空：item.lines 条横线共用一个题号，只有第一条画题号/批注
+    return items.flatMap((item, index) => {
+      const label = item.label ?? formatBlankLabel(question.blanks?.labelStyle, index);
+      const lines = Math.max(1, Math.min(6, Math.round(item.lines ?? 1)));
+      return Array.from({ length: lines }, (_, lineIndex) => ({
+        label: lineIndex === 0 ? label : "",
+        widthMm: item.widthMm || fallbackWidth,
+        heightMm: item.heightMm || fallbackHeight,
+        rightAnnotation: lineIndex === 0 ? item.rightAnnotation : undefined,
+        breakBefore: lineIndex === 0 ? item.breakBefore === true : false,
+        groupStart: lineIndex === 0
+      }));
+    });
   }
 
   return Array.from({ length: blankQuestionCount(question) }, (_, index) => ({
     label: formatBlankLabel(question.blanks?.labelStyle, index),
     widthMm: fallbackWidth,
-    heightMm: fallbackHeight
+    heightMm: fallbackHeight,
+    groupStart: true
   }));
 }
 
@@ -1089,9 +1104,11 @@ function layoutFillBlankCell(
     const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
     const itemWidth = labelSlotWidth + lineWidth + annoWidth + BLANK_INNER_GAP_X;
     const hasPrevOnRow = x > startX;
-    // 逐空勾选「换行」：该空强制另起一行（前面已有空时才起作用）
+    // 逐空勾选「换行」：该空强制另起一行（前面已有空时才起作用）；
+    // 同一小题并排的后续空（groupStart === false）不在这里断行，跟着题号一起排
     const forceBreak = index > 0 && spec.breakBefore === true;
-    if ((forceBreak && hasPrevOnRow) || (hasPrevOnRow && x + itemWidth > cellRight)) {
+    const sameGroup = spec.groupStart === false;
+    if (!sameGroup && ((forceBreak && hasPrevOnRow) || (hasPrevOnRow && x + itemWidth > cellRight))) {
       x = startX;
       blankY += rowHeight + BLANK_ROW_GAP_Y;
       rowHeight = 0;
@@ -1170,28 +1187,40 @@ function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect,
   const gapY = 4;
   const leftInset = 5;
   const usableWidth = contentRect.width - leftInset - 5;
-  let x = contentRect.x + leftInset;
+  const startX = contentRect.x + leftInset;
+  let x = startX;
   let y = contentRect.y + topOffset;
   let rowHeight = 0;
   const placed: PlacedBlankLine[] = [];
 
+  // 同一小题并排的多个空作为一组整体换行，避免「（1）____」和它后面的空被拆到两行
+  const groups: BlankLineSpec[][] = [];
   specs.forEach((spec) => {
-    const labelWidth = answerBlankLabelWidth(spec);
-    const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
-    const itemWidth = labelWidth + spec.widthMm + annoWidth;
-    const rowHasItems = x > contentRect.x + leftInset;
-    // 手动换行：该空设了 breakBefore，且本行已有内容 → 直接另起一行（放得下也换）
-    if (rowHasItems && (spec.breakBefore || x + itemWidth > contentRect.x + leftInset + usableWidth)) {
-      x = contentRect.x + leftInset;
+    if (spec.groupStart !== false || groups.length === 0) groups.push([spec]);
+    else groups[groups.length - 1].push(spec);
+  });
+
+  const specWidth = (spec: BlankLineSpec) =>
+    answerBlankLabelWidth(spec) + spec.widthMm + blankAnnotationWidth(spec.rightAnnotation);
+
+  groups.forEach((group) => {
+    const groupWidth = group.reduce((sum, spec, index) => sum + specWidth(spec) + (index > 0 ? gapX : 0), 0);
+    const rowHasItems = x > startX;
+    // 手动换行（breakBefore）或整组放不下 → 整组另起一行
+    if (rowHasItems && (group[0].breakBefore || x + groupWidth > startX + usableWidth)) {
+      x = startX;
       y += rowHeight + gapY;
       rowHeight = 0;
     }
 
-    const blankX = x + labelWidth;
-    const blankRect = rect(blankX, y, spec.widthMm, spec.heightMm);
-    placed.push({ ...spec, rect: blankRect });
-    x = blankX + spec.widthMm + annoWidth + gapX;
-    rowHeight = Math.max(rowHeight, spec.heightMm);
+    group.forEach((spec) => {
+      const labelWidth = answerBlankLabelWidth(spec);
+      const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
+      const blankRect = rect(x + labelWidth, y, spec.widthMm, spec.heightMm);
+      placed.push({ ...spec, rect: blankRect });
+      x = blankRect.x + spec.widthMm + annoWidth + gapX;
+      rowHeight = Math.max(rowHeight, spec.heightMm);
+    });
   });
 
   return placed;

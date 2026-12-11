@@ -1016,7 +1016,7 @@ export function SubjectiveEditor({
                   </div>
                 )}
                 {answerBlankItems(question).map((item, blankIndex) => (
-                  <div className="grid grid-cols-[1fr_1fr_72px_72px_52px_28px] items-end gap-2" key={blankIndex}>
+                  <div className="grid grid-cols-[1fr_1fr_64px_60px_60px_56px_28px] items-end gap-2" key={blankIndex}>
                     <Field label={isFillBlankBlock ? `空${blankIndex + 1}` : "小题号"}>
                       {isFillBlankBlock ? (
                         <div className="flex h-9 items-center text-xs text-secondary-foreground">第 {blankIndex + 1} 空</div>
@@ -1062,6 +1062,24 @@ export function SubjectiveEditor({
                         onChange={(event) =>
                           updateAnswerBlankItems(question.id, (items) =>
                             items.map((current, index) => (index === blankIndex ? { ...current, heightMm: Number(event.target.value) } : current))
+                          )
+                        }
+                      />
+                    </Field>
+                    <Field label="线数">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={6}
+                        value={item.lines ?? 1}
+                        title="这一小题并排几条横线（只有第一条带题号），用于「（1）____ ____」"
+                        onChange={(event) =>
+                          updateAnswerBlankItems(question.id, (items) =>
+                            items.map((current, index) => {
+                              if (index !== blankIndex) return current;
+                              const lines = Math.max(1, Math.min(6, Number(event.target.value) || 1));
+                              return { ...current, lines: lines > 1 ? lines : undefined };
+                            })
                           )
                         }
                       />
