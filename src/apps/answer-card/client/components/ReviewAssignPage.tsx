@@ -148,6 +148,15 @@ export function ReviewAssignPage({ examId }: Props) {
   const handleCreate = async () => {
     const valid = inputs.filter((i) => i.teacherId > 0 && i.count > 0);
     if (valid.length === 0 || !selectedBlockId) return;
+    // 按范围阅卷时，范围最高分是唯一的分值上限依据，必须填写且大于 0
+    if (scopeSel.length > 0) {
+      const rangeMax = Number(maxScoreInput);
+      if (!Number.isFinite(rangeMax) || rangeMax <= 0) {
+        setMsg("按题号范围分配时必须填写「本范围最高分」，且大于 0");
+        setMsgTone("error");
+        return;
+      }
+    }
 
     const teacherCounts: Record<number, number> = {};
     for (const i of valid) teacherCounts[i.teacherId] = i.count;
