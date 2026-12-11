@@ -192,22 +192,25 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const info = card.studentInfo;
   const rowCount = Math.max(1, info.studentNumberDigits);
   const rowH = 4.8;
-  // 身份信息载体：fill=涂考号 / barcode=条码粘贴处 / both / none。
-  // 未定义 markMode 时按复选框推断：条码开关 + 涂号开关（showStudentNumber 默认显示）。
+  // 身份信息载体：fill=涂考号 / barcode=条码粘贴处 / none=都不显示。
+  // 涂号区与条码区互斥（贴条码就不再印涂号格）。
+  // 未定义 markMode 时按旧开关推断：条码开关优先，其次 showStudentNumber（默认显示涂号）。
   const legacyFill = info.showStudentNumber !== false;
   const barcodeOn = info.barcodeEnabled === true;
-  const markMode: "fill" | "barcode" | "both" | "none" =
-    info.markMode === "fill" || info.markMode === "barcode" || info.markMode === "both" || info.markMode === "none"
-      ? info.markMode
-      : barcodeOn
-        ? legacyFill
-          ? "both"
-          : "barcode"
-        : legacyFill
+  const markMode: "fill" | "barcode" | "none" =
+    info.markMode === "barcode"
+      ? "barcode"
+      : info.markMode === "none"
+        ? "none"
+        : info.markMode === "fill" || info.markMode === "both"
           ? "fill"
-          : "none";
-  const showStudentNumber = markMode === "fill" || markMode === "both";
-  const showBarcode = markMode === "barcode" || markMode === "both";
+          : barcodeOn
+            ? "barcode"
+            : legacyFill
+              ? "fill"
+              : "none";
+  const showStudentNumber = markMode === "fill";
+  const showBarcode = markMode === "barcode";
   // 手写字段行：学校/姓名/班级/考号，按此顺序自上而下，行距 7.5mm 紧凑排。
   // 学校、考号默认关闭（考号默认用涂号/条码，字段保留可随时打开）；座位号只有 2 位数字，
   // 跟在考号同一行右侧画两个小方格，不再单独占一行；没开考号时才自己占一行（同样只画方格）。
@@ -349,10 +352,10 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const rightX = MARGIN_X + infoWidth + 4;
   const rightW = BODY_WIDTH - infoWidth - 4;
   const barcodeW = showBarcode
-    ? Math.max(16, Math.min(info.barcodeWidthMm ?? 42, showStudentNumber ? Math.max(16, rightW - 52) : rightW))
+    ? Math.max(16, Math.min(info.barcodeWidthMm ?? 42, rightW))
     : 0;
   const barcodeH = showBarcode ? Math.max(8, Math.min(info.barcodeHeightMm ?? 18, areaHeight - 2)) : 0;
-  const digitWidth = showStudentNumber ? Math.max(30, rightW - (showBarcode ? barcodeW + 3 : 0)) : 0;
+  const digitWidth = showStudentNumber ? rightW : 0;
   const digitRect = rect(rightX, y, digitWidth, areaHeight);
   const barcodeRect = showBarcode
     ? rect(rightX + rightW - barcodeW, y + (areaHeight - barcodeH) / 2, barcodeW, barcodeH)
@@ -360,13 +363,14 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const digitCells: StudentAreaLayout["digitCells"] = [];
   const cellW = 4.6;
   const cellH = 2.8;
-  // 涂号区左侧固定一列写竖排「考号」，替代原先占 7mm 的「填涂号区」标题行
-  const DIGIT_LABEL_W = 7;
-  const startX = digitRect.x + DIGIT_LABEL_W + 2;
-  const usableW = Math.max(20, digitRect.width - DIGIT_LABEL_W - 4);
+  // 涂号区：顶部保留「填涂号区」标题（7mm），左侧第一列原来是空白，现在竖排写「考号」。
+  const DIGIT_LABEL_W = 8.3;
+  const DIGIT_GRID_TOP = 7;
+  const startX = digitRect.x + 13;
+  const usableW = Math.max(20, digitRect.width - 18);
   const colGap = usableW / 10;
-  const extraTop = Math.max(0, areaHeight - rowCount * rowH) / 2;
-  const startY = digitRect.y + extraTop;
+  const extraTop = Math.max(0, areaHeight - DIGIT_GRID_TOP - rowCount * rowH) / 2;
+  const startY = digitRect.y + DIGIT_GRID_TOP + extraTop;
 
   if (showStudentNumber) {
     for (let digitIndex = 0; digitIndex < rowCount; digitIndex += 1) {
@@ -388,7 +392,16 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     infoRect,
     digitRect,
     digitCells,
-    ...(digitCells.length > 0 ? { digitLabelRect: rect(digitRect.x, digitRect.y, DIGIT_LABEL_W, areaHeight) } : {}),
+    ...(digitCells.length > 0
+      ? {
+          digitLabelRect: rect(
+            digitRect.x,
+            digitRect.y + DIGIT_GRID_TOP,
+            DIGIT_LABEL_W,
+            Math.max(6, areaHeight - DIGIT_GRID_TOP)
+          )
+        }
+      : {}),
     ...(barcodeRect
       ? { barcodeRect, barcodeLabel: (info.barcodeLabel || "").trim() || "条码粘贴处" }
       : {}),

@@ -260,12 +260,13 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   // 关闭涂号区时不绘制涂写格（digitCells 为空）
   if (digitCells.length === 0) return;
   drawRect(doc, digitRect, { stroke: "#333", lineWidth: 0.25 });
+  drawCenteredText(doc, "填涂号区", digitRect.x, digitRect.y + 2, digitRect.width, 10);
 
-  // 左侧一列竖排「考号」：替代原来占顶部 7mm 的「填涂号区」标题
-  const labelColW = digitLabelRect?.width ?? 7;
+  // 左侧第一列竖排「考号」：这一列原来是空的，现在用来标是谁的涂号格
+  const labelColW = digitLabelRect?.width ?? 8.3;
   if (digitLabelRect) {
     const chars = [..."考号"];
-    const step = Math.min(5.4, Math.max(3.6, (digitLabelRect.height - 2) / chars.length));
+    const step = Math.min(5.6, Math.max(3.6, (digitLabelRect.height - 2) / chars.length));
     let textY = digitLabelRect.y + (digitLabelRect.height - step * chars.length) / 2;
     chars.forEach((char) => {
       drawCenteredText(doc, char, digitLabelRect.x, textY + 1.1, digitLabelRect.width, 9);

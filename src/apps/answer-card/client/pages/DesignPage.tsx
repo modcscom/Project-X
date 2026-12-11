@@ -599,17 +599,6 @@ function BasicInfoPanel({
             </Button>
           </div>
         )}
-        <Field label="学号位数">
-          <Input
-            type="number"
-            min={1}
-            max={12}
-            value={card.studentInfo.studentNumberDigits}
-            onChange={(e) =>
-              updateCard((d) => void (d.studentInfo.studentNumberDigits = Number(e.target.value)))
-            }
-          />
-        </Field>
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium text-secondary-foreground">学生信息栏（自上而下）</div>
           {([
@@ -617,9 +606,7 @@ function BasicInfoPanel({
             ["showName", "姓名", true],
             ["showClass", "班级", true],
             ["showExamNumber", "考号", false],
-            ["showSeat", "座位号", false],
-            ["showStudentNumber", "学号填涂区", true],
-            ["barcodeEnabled", "条码粘贴处", false]
+            ["showSeat", "座位号", false]
           ] as const).map(([key, label, defaultValue]) => (
             <label key={key} className="flex items-center gap-2 text-xs text-secondary-foreground">
               <input
@@ -632,35 +619,51 @@ function BasicInfoPanel({
               {label}
             </label>
           ))}
-          <p className="text-[11px] text-muted-foreground">勾选后按「学校 / 姓名 / 班级 / 考号 / 座位号」的顺序排，未勾的不占行。条码粘贴处画在填涂区右侧。</p>
-          {card.studentInfo.showExamNumber === true && (
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              <Field label="考号显示">
-                <Select
-                  value={card.studentInfo.examNumberStyle ?? "boxes"}
-                  onValueChange={(value) => updateCard((d) => void (d.studentInfo.examNumberStyle = value as "boxes" | "line"))}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="boxes">按格显示</SelectItem>
-                    <SelectItem value="line">整条横线</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label="考号格数">
-                <Input
-                  type="number"
-                  min={1}
-                  max={16}
-                  disabled={(card.studentInfo.examNumberStyle ?? "boxes") === "line"}
-                  value={card.studentInfo.examNumberDigits ?? 9}
-                  onChange={(e) => updateCard((d) => void (d.studentInfo.examNumberDigits = Number(e.target.value) || 9))}
-                />
-              </Field>
-            </div>
+          <p className="text-[11px] text-muted-foreground">勾选后按「学校 / 姓名 / 班级 / 考号 / 座位号」的顺序排，未勾的不占行。</p>
+          <Field label="考号识别方式">
+            <Select
+              value={
+                card.studentInfo.markMode === "barcode"
+                  ? "barcode"
+                  : card.studentInfo.markMode === "none"
+                    ? "none"
+                    : card.studentInfo.barcodeEnabled === true
+                      ? "barcode"
+                      : card.studentInfo.showStudentNumber === false
+                        ? "none"
+                        : "fill"
+              }
+              onValueChange={(value) =>
+                updateCard((d) => {
+                  d.studentInfo.markMode = value as "fill" | "barcode" | "none";
+                  // 同步老字段，避免其它读取 showStudentNumber / barcodeEnabled 的地方各说各话
+                  d.studentInfo.showStudentNumber = value === "fill";
+                  d.studentInfo.barcodeEnabled = value === "barcode";
+                })
+              }
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fill">涂号填涂区</SelectItem>
+                <SelectItem value="barcode">条码粘贴处（不印涂号格）</SelectItem>
+                <SelectItem value="none">都不显示</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          {(card.studentInfo.markMode === "fill" ||
+            (card.studentInfo.markMode === undefined && card.studentInfo.showStudentNumber !== false)) && (
+            <Field label="涂号位数">
+              <Input
+                type="number"
+                min={1}
+                max={12}
+                value={card.studentInfo.studentNumberDigits}
+                onChange={(e) => updateCard((d) => void (d.studentInfo.studentNumberDigits = Number(e.target.value)))}
+              />
+            </Field>
           )}
-          {card.studentInfo.barcodeEnabled === true && (
-            <div className="mt-1 grid grid-cols-2 gap-2">
+          {(card.studentInfo.markMode === "barcode" || card.studentInfo.barcodeEnabled === true) && (
+            <div className="grid grid-cols-2 gap-2">
               <Field label="条码提示文字">
                 <Input
                   value={card.studentInfo.barcodeLabel ?? ""}
@@ -685,6 +688,32 @@ function BasicInfoPanel({
                     onChange={(e) => updateCard((d) => void (d.studentInfo.barcodeHeightMm = Number(e.target.value) || 18))}
                   />
                 </div>
+              </Field>
+            </div>
+          )}
+          {card.studentInfo.showExamNumber === true && (
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <Field label="考号显示">
+                <Select
+                  value={card.studentInfo.examNumberStyle ?? "boxes"}
+                  onValueChange={(value) => updateCard((d) => void (d.studentInfo.examNumberStyle = value as "boxes" | "line"))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="boxes">按格显示</SelectItem>
+                    <SelectItem value="line">整条横线</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="考号格数">
+                <Input
+                  type="number"
+                  min={1}
+                  max={16}
+                  disabled={(card.studentInfo.examNumberStyle ?? "boxes") === "line"}
+                  value={card.studentInfo.examNumberDigits ?? 9}
+                  onChange={(e) => updateCard((d) => void (d.studentInfo.examNumberDigits = Number(e.target.value) || 9))}
+                />
               </Field>
             </div>
           )}

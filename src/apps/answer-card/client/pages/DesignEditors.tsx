@@ -1719,7 +1719,7 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
   const hasDigits = area.digitCells.length > 0;
   const rowCount = hasDigits ? Math.max(...area.digitCells.map((cell) => cell.digitIndex)) + 1 : 0;
   const rowTops = area.digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y - 1);
-  const labelColW = area.digitLabelRect?.width ?? 7;
+  const labelColW = area.digitLabelRect?.width ?? 8.3;
   const separatorX = area.digitRect.x + labelColW;
   return (
     <g>
@@ -1742,6 +1742,17 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
       )}
       {/* 关闭涂号区时不再画右侧框线/标题/行线，信息栏已拉满整行 */}
       {hasDigits && <rect {...area.digitRect} fill="none" stroke="#333" strokeWidth="0.25" />}
+      {hasDigits && (
+        <text
+          x={area.digitRect.x + area.digitRect.width / 2}
+          y={area.digitRect.y + 5.2}
+          textAnchor="middle"
+          fontSize={2.7}
+          fill="#1a1a1a"
+        >
+          填涂号区
+        </text>
+      )}
       {hasDigits && area.digitLabelRect && (
         <g>
           <line
@@ -1753,7 +1764,7 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
             strokeWidth="0.2"
           />
           {[..."考号"].map((char, index, arr) => {
-            const step = Math.min(5.4, Math.max(3.6, (area.digitLabelRect!.height - 2) / arr.length));
+            const step = Math.min(5.6, Math.max(3.6, (area.digitLabelRect!.height - 2) / arr.length));
             const top = area.digitLabelRect!.y + (area.digitLabelRect!.height - step * arr.length) / 2 + index * step;
             return (
               <text
@@ -1792,7 +1803,7 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
       ))}
       {hasDigits &&
         Array.from({ length: rowCount }).map((_, row) => (
-          <line key={row} x1={area.digitRect.x} y1={rowTops[row] ?? area.digitRect.y + 7} x2={area.digitRect.x + area.digitRect.width} y2={rowTops[row] ?? area.digitRect.y + 7} stroke="#999" strokeWidth="0.15" />
+          <line key={row} x1={area.digitRect.x + labelColW} y1={rowTops[row] ?? area.digitRect.y + 7} x2={area.digitRect.x + area.digitRect.width} y2={rowTops[row] ?? area.digitRect.y + 7} stroke="#999" strokeWidth="0.15" />
         ))}
       {hasDigits && (
         <line x1={separatorX} y1={rowTops[0] ?? area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
