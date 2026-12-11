@@ -269,6 +269,10 @@ export type CardSummary = {
   subjectLabel?: string;
   examDate?: string;
   updatedAt: string;
+  /** v80: 1=答题卡模板（母版，只用于「从模板新建」），普通卡片不返回该字段 */
+  isTemplate?: boolean;
+  /** v80: 模板备注，如「物理通用双面卡」 */
+  templateNote?: string;
 };
 
 export type Rect = {

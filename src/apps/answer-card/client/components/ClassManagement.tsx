@@ -145,6 +145,15 @@ export function ClassManagement() {
   const [moveClassId, setMoveClassId] = useState<number | null>(null);
   const [allClasses, setAllClasses] = useState<ClassRecord[]>([]);
 
+  // ── 未分班学生（只存在于账号表、没有任何班级关联）────────────
+  const [unassigned, setUnassigned] = useState<ClassStudent[]>([]);
+  const [unassignedLoading, setUnassignedLoading] = useState(false);
+  const [unassignedKeyword, setUnassignedKeyword] = useState("");
+  const [editingStudent, setEditingStudent] = useState<{ id: number; name: string; student_number: string } | null>(null);
+  const [joiningStudent, setJoiningStudent] = useState<{ id: number; name: string } | null>(null);
+  const [joinGradeId, setJoinGradeId] = useState<number | null>(null);
+  const [joinClassId, setJoinClassId] = useState<number | null>(null);
+
   // 班级教师配置（班主任 + 分科任课教师）
   const [teachers, setTeachers] = useState<TeacherRecord[]>([]);
   const [classTeachers, setClassTeachers] = useState<ClassTeacherConfig>({ headTeacherId: null, headTeacherName: null, assignments: [] });
@@ -172,6 +181,18 @@ export function ClassManagement() {
   const loadRoster = useCallback(async (classId: number) => {
     const data = await fetchJson<ClassStudent[]>(`/api/classes/${classId}/students`);
     setRoster(data);
+  }, []);
+
+  const loadUnassigned = useCallback(async (keyword?: string) => {
+    setUnassignedLoading(true);
+    try {
+      const q = keyword && keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : "";
+      setUnassigned(await fetchJson<ClassStudent[]>(`/api/classes/unassigned-students${q}`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载未分班学生失败");
+    } finally {
+      setUnassignedLoading(false);
+    }
   }, []);
 
   const loadClassTeachers = useCallback(async (classId: number) => {
@@ -206,13 +227,14 @@ export function ClassManagement() {
       try {
         await loadGrades();
         await loadTeachers();
+        await loadUnassigned();
       } catch (err) {
         setError(err instanceof Error ? err.message : "加载年级失败");
       } finally {
         setBusy(false);
       }
     })();
-  }, [loadGrades, loadTeachers]);
+  }, [loadGrades, loadTeachers, loadUnassigned]);
 
   useEffect(() => {
     if (selectedGradeId === null) return;
@@ -497,6 +519,84 @@ export function ClassManagement() {
     }
   }
 
+  // ── 未分班学生：加入班级 / 编辑 / 删除 ──────────────────
+  async function openJoinDialog(student: { student_id: number; name: string }) {
+    setJoiningStudent({ id: student.student_id, name: student.name });
+    setJoinClassId(null);
+    try {
+      const list = await fetchJson<ClassRecord[]>("/api/classes");
+      setAllClasses(list);
+      setJoinGradeId(list[0]?.grade_id ?? selectedGradeId);
+    } catch {
+      setAllClasses(classes);
+      setJoinGradeId(selectedGradeId);
+    }
+  }
+
+  async function confirmJoin() {
+    if (!joiningStudent || !joinClassId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fetchJson(`/api/classes/${joinClassId}/students`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: joiningStudent.id })
+      });
+      await loadUnassigned(unassignedKeyword);
+      await loadGrades();
+      if (selectedGradeId) await loadClasses(selectedGradeId);
+      if (selectedClassId) await loadRoster(selectedClassId);
+      setJoiningStudent(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加入班级失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEditedStudent() {
+    if (!editingStudent) return;
+    const name = editingStudent.name.trim();
+    const number = editingStudent.student_number.trim();
+    if (!name || !number) {
+      setError("姓名和学号都不能为空");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await fetchJson(`/api/users/${editingStudent.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, student_number: number })
+      });
+      setEditingStudent(null);
+      await loadUnassigned(unassignedKeyword);
+      if (selectedClassId) await loadRoster(selectedClassId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存学生信息失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteUnassignedStudent(student: { student_id: number; name: string }) {
+    if (!confirm(`停用学生「${student.name}」？账号会被停用并从花名册移除，已产生的成绩与答卷保留。`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fetchJson(`/api/users/${student.student_id}`, { method: "DELETE" });
+      await loadUnassigned(unassignedKeyword);
+      if (selectedGradeId) await loadClasses(selectedGradeId);
+      if (selectedClassId) await loadRoster(selectedClassId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "停用学生失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // ── 导入 ──────────────────────────────────────────────
   function previewImport(text: string) {
     const rows = parseCsv(text);
@@ -522,7 +622,7 @@ export function ClassManagement() {
     setError("");
     try {
       // 1) 批量创建学生
-      const importResult = await fetchJson<{ created: number; skipped: number; errors: unknown[]; createdIds: number[] }>(
+      const importResult = await fetchJson<{ created: number; skipped: number; errors: unknown[]; createdIds: number[]; existingIds?: number[] }>(
         "/api/users/import-students",
         {
           method: "POST",
@@ -537,8 +637,9 @@ export function ClassManagement() {
         }
       );
 
-      // 2) 将创建成功的学生加入班级
-      const ids = importResult.createdIds ?? [];
+      // 2) 将学生加入班级：新建的 + 名单里已经存在的都要进班，
+      //    否则同一份名单第二次导入到另一个班会被整份跳过，班级人数仍是 0（看起来像没保存）。
+      const ids = [...(importResult.createdIds ?? []), ...(importResult.existingIds ?? [])];
       if (ids.length > 0) {
         await fetchJson(`/api/classes/${selectedClassId}/students`, {
           method: "POST",
@@ -550,12 +651,13 @@ export function ClassManagement() {
       // 3) 刷新
       await loadRoster(selectedClassId);
       if (selectedGradeId) await loadClasses(selectedGradeId);
+      await loadUnassigned(unassignedKeyword);
 
       setShowImportModal(false);
       setImportText("");
       setImportPreview([]);
       setError(
-        `导入完成：新创建 ${importResult.created} 人并加入班级，跳过 ${importResult.skipped} 人（已存在），错误 ${importResult.errors.length} 条。`
+        `导入完成：新建 ${importResult.created} 人、名单中已存在 ${importResult.existingIds?.length ?? 0} 人，均已加入本班；跳过 ${importResult.skipped} 人（已存在），错误 ${importResult.errors.length} 条。`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "导入失败");
@@ -668,10 +770,11 @@ export function ClassManagement() {
       await loadGrades();
       if (selectedGradeId) await loadClasses(selectedGradeId);
       if (selectedClassId) await loadRoster(selectedClassId);
+      await loadUnassigned(unassignedKeyword);
       const createdName = newStudentName.trim();
       setNewStudentName("");
       setNewStudentNumber("");
-      if (!selectedClassId) setError(`已创建学生「${createdName}」，但当前没有选中班级，学生不会出现在任何花名册里，请先选择班级再加入。`);
+      if (!selectedClassId) setError(`已创建学生「${createdName}」，当前没有选中班级，已放入下方「未分班学生」，可一键加入班级。`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建学生失败");
     } finally {
@@ -905,6 +1008,115 @@ export function ClassManagement() {
         </section>
       </div>
 
+      {/* 未分班学生：账号已建立但还没有任何班级关联，此前从任何界面都看不到 */}
+      <section className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-card p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-foreground">
+            未分班学生
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              共 {unassigned.length} 人 · 加入班级后才会进入花名册与考试名单
+            </span>
+          </h3>
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="按学号/姓名筛选"
+              className="w-44"
+              value={unassignedKeyword}
+              onChange={(e) => setUnassignedKeyword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void loadUnassigned(unassignedKeyword)}
+              disabled={busy}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<RefreshCw size={16} />}
+              onClick={() => void loadUnassigned(unassignedKeyword)}
+              disabled={busy || unassignedLoading}
+            >
+              刷新
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1">
+          {unassigned.map((s) => {
+            const editing = editingStudent?.id === s.student_id;
+            if (editing && editingStudent) {
+              return (
+                <div key={s.student_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary bg-accent/40 px-3 py-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Input
+                      className="w-32"
+                      placeholder="学号"
+                      value={editingStudent.student_number}
+                      onChange={(e) => setEditingStudent({ ...editingStudent, student_number: e.target.value })}
+                      disabled={busy}
+                    />
+                    <Input
+                      className="w-40"
+                      placeholder="姓名"
+                      value={editingStudent.name}
+                      onChange={(e) => setEditingStudent({ ...editingStudent, name: e.target.value })}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button variant="primary" size="sm" onClick={() => void saveEditedStudent()} disabled={busy}>
+                      保存
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" title="取消" onClick={() => setEditingStudent(null)} disabled={busy}>
+                      <X size={14} />
+                    </Button>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div key={s.student_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle px-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-sm text-foreground">{s.name}</div>
+                  <small className="text-xs text-muted-foreground">
+                    {s.student_number || s.username} · 未分配班级
+                  </small>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Plus size={14} />}
+                    onClick={() => void openJoinDialog(s)}
+                    disabled={busy}
+                  >
+                    加入班级
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="编辑学号/姓名"
+                    onClick={() => setEditingStudent({ id: s.student_id, name: s.name, student_number: s.student_number ?? "" })}
+                    disabled={busy}
+                  >
+                    <Pencil size={14} />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="停用学生"
+                    onClick={() => void deleteUnassignedStudent(s)}
+                    disabled={busy}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          {unassignedLoading && <p className="px-2 py-1 text-sm text-muted-foreground">加载中…</p>}
+          {!unassignedLoading && unassigned.length === 0 && (
+            <p className="px-2 py-1 text-sm text-muted-foreground">没有未分班学生：所有学生都已加入班级</p>
+          )}
+        </div>
+      </section>
+
       {/* 教师配置：班主任（全部教师可选）+ 分科任课教师 */}
       <section className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1044,6 +1256,61 @@ export function ClassManagement() {
               disabled={busy || !newStudentName.trim() || !newStudentNumber.trim()}
             >
               创建学生
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── 未分班学生加入班级弹窗 ────────────────────────── */}
+      <Dialog
+        open={joiningStudent !== null}
+        onOpenChange={(open) => { if (!open) setJoiningStudent(null); }}
+      >
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>加入班级</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              将「{joiningStudent?.name}」加入班级后，该生会出现在花名册与考试名单中，可被扫描识别与阅卷。
+            </p>
+            <Field label="年级">
+              <Select
+                value={joinGradeId != null ? String(joinGradeId) : NONE}
+                onValueChange={(v) => { setJoinGradeId(v === NONE ? null : Number(v)); setJoinClassId(null); }}
+                disabled={busy}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="选择年级" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>选择年级</SelectItem>
+                  {grades.map((g) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="班级">
+              <Select
+                value={joinClassId != null ? String(joinClassId) : NONE}
+                onValueChange={(v) => setJoinClassId(v === NONE ? null : Number(v))}
+                disabled={busy || joinGradeId == null}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="选择班级" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>选择班级</SelectItem>
+                  {allClasses
+                    .filter((c) => c.grade_id === joinGradeId)
+                    .map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setJoiningStudent(null)}>取消</Button>
+            <Button variant="primary" onClick={() => void confirmJoin()} disabled={busy || joinClassId == null}>
+              加入
             </Button>
           </DialogFooter>
         </DialogContent>

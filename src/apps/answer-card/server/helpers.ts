@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { DbAdapter } from "../../../server/db/mysql";
 import { deleteExamCorrectionPages } from "../../../server/services/scanCorrectionCleanup";
-import { answerKeyDir, assetsDir, cardAssetsDir, dataDir, layoutPath, safeId } from "./storage";
+import { answerKeyDir, assetsDir, blockCropsDir, cardAssetsDir, dataDir, layoutPath, safeId } from "./storage";
 
 export function paramValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] : value ?? "";
@@ -92,11 +92,26 @@ export async function removeExamAnswerKeyFiles(examId: number | string): Promise
 export async function deleteExamRows(db: DbAdapter, examIds: number[]): Promise<void> {
   for (const examId of examIds) {
     await deleteExamCorrectionPages(db, examId);
+    // 网阅链路的子表必须一起清：此前只删分数/批次，切块图记录、阅卷分配与
+    // 块内分段分（v79）会残留成孤儿行，既占盘又会让同号考试的分配查询读到旧数据。
+    // 切块图文件按「卡 + 源记录」定位目录，整卡目录不能删（同卡的其它考试共用）。
+    const cropDirs = await db.all<{ card_id: string; source_type: string; source_record_id: string }>(
+      "SELECT DISTINCT card_id, source_type, source_record_id FROM answer_block_crops WHERE exam_id = ?", examId
+    );
+    await db.run("DELETE FROM review_scope_scores WHERE exam_id = ?", examId);
+    await db.run("DELETE FROM review_assignments WHERE exam_id = ?", examId);
+    await db.run("DELETE FROM answer_block_crops WHERE exam_id = ?", examId);
     await db.run("DELETE FROM question_scores WHERE exam_id = ?", examId);
     await db.run("DELETE FROM student_scores WHERE exam_id = ?", examId);
     await db.run("DELETE FROM scan_batches WHERE exam_id = ?", examId);
     await db.run("DELETE FROM exams WHERE id = ?", examId);
     await removeExamAnswerKeyFiles(examId);
+    for (const dir of cropDirs) {
+      try {
+        await rm(path.join(blockCropsDir, safeId(dir.card_id), `${dir.source_type}_${safeId(dir.source_record_id)}`),
+          { recursive: true, force: true });
+      } catch { /* 文件已被清理时忽略 */ }
+    }
   }
 }
 

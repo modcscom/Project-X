@@ -1504,6 +1504,13 @@ MIGRATIONS.push({ version: 79, name: "review-scope-scores", up(db) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_rss_student ON review_scope_scores(exam_id, student_id)");
 } });
 
+// v80：答题卡模板。is_template=1 的卡片只作为「母版」出现在模板区，
+// 从模板新建 = 复制出一张普通卡片（is_template=0），模板本身不被扫描/考试引用。
+MIGRATIONS.push({ version: 80, name: "answer-card-template", up(db) {
+  addColumnIfMissing(db, "answer_cards", "is_template", "INTEGER DEFAULT 0");
+  addColumnIfMissing(db, "answer_cards", "template_note", "TEXT");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

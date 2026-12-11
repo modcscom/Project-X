@@ -140,6 +140,15 @@ router.get("/", readRoles, async (req: Request, res: Response) => {
   res.json(await classRepo.listClasses(gradeId));
 });
 
+/**
+ * GET /api/classes/unassigned-students — 未分班学生（只存在于账号表、没有任何班级关联）。
+ * 必须定义在 `GET /:id/...` 一类路由之前不冲突：本路由是单段路径，不会命中 `/:id/students`。
+ */
+router.get("/unassigned-students", readRoles, async (req: Request, res: Response) => {
+  const keyword = typeof req.query.keyword === "string" ? req.query.keyword : undefined;
+  res.json(await classRepo.listUnassignedStudents(keyword));
+});
+
 router.post("/", manage, async (req: Request, res: Response) => {
   const { gradeId, name, sortOrder } = req.body ?? {};
   if (!gradeId || !name) {

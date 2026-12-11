@@ -65,6 +65,8 @@ export function DesignPage() {
     loadCard,
     createCard,
     deleteCard,
+    refreshCards,
+    flushPendingCardSave,
     saveCard,
     exportPdfForCurrentCard,
     updateCard,
@@ -167,8 +169,87 @@ export function DesignPage() {
     return ok;
   };
 
+  // ── 复制 / 模板（v80）──────────────────────────────────
+  // 复制与「从模板新建」都由服务端深拷贝块、小题与题图资产，前端只负责刷新列表。
+  const handleCopyCard = async (id: string) => {
+    const item = cards.find((c) => c.id === id);
+    try {
+      await flushPendingCardSave("switch");
+      await fetchJson(`/api/cards/${id}/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      await refreshCards();
+      setCtxMenu(null);
+      alert(`已复制「${item?.title ?? id}」，副本出现在答题卡列表中`);
+    } catch (err) {
+      alert(`复制失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleToggleTemplate = async (id: string, isTemplate: boolean) => {
+    try {
+      await fetchJson(`/api/cards/${id}/template`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isTemplate })
+      });
+      await refreshCards();
+      setCtxMenu(null);
+    } catch (err) {
+      alert(`${isTemplate ? "设为模板" : "取消模板"}失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleFromTemplate = async (id: string) => {
+    try {
+      const created = await fetchJson<{ card: { id: string } }>(`/api/cards/${id}/from-template`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      await refreshCards();
+      setCtxMenu(null);
+      if (created?.card?.id) {
+        await enterEditor(created.card.id);
+      }
+    } catch (err) {
+      alert(`从模板新建失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   // ── 选择画廊 ──
   if (designScreen === "select") {
+    const draftCards = cards.filter((c) => !c.isTemplate);
+    const templateCards = cards.filter((c) => c.isTemplate);
+    const ctxCard = ctxMenu ? cards.find((c) => c.id === ctxMenu.cardId) ?? null : null;
+    const renderCardTile = (c: (typeof cards)[number]) => (
+      <Card
+        key={c.id}
+        interactive
+        className="flex h-[248px] cursor-pointer flex-col overflow-hidden"
+        onClick={() => void enterEditor(c.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setCtxMenu({ x: e.clientX, y: e.clientY, cardId: c.id });
+        }}
+      >
+        <CardThumbnail cardId={c.id} />
+        <div className="flex h-[68px] shrink-0 flex-col justify-center gap-1 overflow-hidden px-3 py-2.5">
+          <CardTitle className="flex items-center gap-1.5 truncate text-sm" title={c.title}>
+            {c.isTemplate && (
+              <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[10px] font-medium text-accent-foreground">模板</span>
+            )}
+            <span className="truncate">{c.title}</span>
+          </CardTitle>
+          <CardDescription className="truncate text-xs">
+            {c.subjectLabel || "未设科目"} · {formatDate(c.examDate)}
+            {c.templateNote ? ` · ${c.templateNote}` : ""}
+          </CardDescription>
+        </div>
+      </Card>
+    );
     return (
       <div className="flex h-full flex-col overflow-auto p-6 pt-8">
         {cards.length === 0 ? (
@@ -183,40 +264,37 @@ export function DesignPage() {
             }
           />
         ) : (
-          <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(228px,1fr))] items-stretch gap-4">
-            {cards.map((c) => (
-              <Card
-                key={c.id}
-                interactive
-                className="flex h-[248px] cursor-pointer flex-col overflow-hidden"
-                onClick={() => void enterEditor(c.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setCtxMenu({ x: e.clientX, y: e.clientY, cardId: c.id });
-                }}
+          <div className="flex flex-col gap-8">
+            <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(228px,1fr))] items-stretch gap-4">
+              {draftCards.map(renderCardTile)}
+              <button
+                type="button"
+                onClick={createAndEnter}
+                disabled={!canDesign}
+                className={cn(
+                  "flex h-[248px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-card text-sm text-muted-foreground",
+                  "transition-colors duration-(--px-dur-1) hover:border-primary hover:text-accent-foreground",
+                  "disabled:opacity-50",
+                )}
               >
-                <CardThumbnail cardId={c.id} />
-                <div className="flex h-[68px] shrink-0 flex-col justify-center gap-1 overflow-hidden px-3 py-2.5">
-                  <CardTitle className="truncate text-sm" title={c.title}>{c.title}</CardTitle>
-                  <CardDescription className="truncate text-xs">
-                    {c.subjectLabel || "未设科目"} · {formatDate(c.examDate)}
-                  </CardDescription>
+                <span className="text-3xl font-light leading-none">+</span>
+                <span>新建答题卡</span>
+              </button>
+            </div>
+
+            {templateCards.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <h3 className="text-sm font-semibold text-foreground">答题卡模板</h3>
+                  <span className="text-xs text-muted-foreground">
+                    共 {templateCards.length} 张 · 右键「从模板新建」生成一张同样版式的普通答题卡
+                  </span>
                 </div>
-              </Card>
-            ))}
-            <button
-              type="button"
-              onClick={createAndEnter}
-              disabled={!canDesign}
-              className={cn(
-                "flex h-[248px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-card text-sm text-muted-foreground",
-                "transition-colors duration-(--px-dur-1) hover:border-primary hover:text-accent-foreground",
-                "disabled:opacity-50",
-              )}
-            >
-              <span className="text-3xl font-light leading-none">+</span>
-              <span>新建答题卡</span>
-            </button>
+                <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(228px,1fr))] items-stretch gap-4">
+                  {templateCards.map(renderCardTile)}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -227,10 +305,19 @@ export function DesignPage() {
               onClick={() => setCtxMenu(null)}
             />
             <div
-              className="fixed z-[calc(var(--px-z-modal)+1)] min-w-[120px] overflow-hidden rounded-md border border-border-subtle bg-popover py-1 shadow-3"
+              className="fixed z-[calc(var(--px-z-modal)+1)] min-w-[140px] overflow-hidden rounded-md border border-border-subtle bg-popover py-1 shadow-3"
               // 动态值：右键菜单出现位置 = 鼠标坐标，无法用工具类表达
               style={{ left: ctxMenu.x, top: ctxMenu.y }}
             >
+              {ctxCard?.isTemplate && (
+                <button
+                  type="button"
+                  className="w-full px-3 py-1.5 text-left text-sm font-medium text-primary hover:bg-secondary"
+                  onClick={() => void handleFromTemplate(ctxMenu.cardId)}
+                >
+                  从模板新建
+                </button>
+              )}
               <button
                 type="button"
                 className="w-full px-3 py-1.5 text-left text-sm text-foreground hover:bg-secondary"
@@ -240,6 +327,20 @@ export function DesignPage() {
                 }}
               >
                 编辑
+              </button>
+              <button
+                type="button"
+                className="w-full px-3 py-1.5 text-left text-sm text-foreground hover:bg-secondary"
+                onClick={() => void handleCopyCard(ctxMenu.cardId)}
+              >
+                复制
+              </button>
+              <button
+                type="button"
+                className="w-full px-3 py-1.5 text-left text-sm text-foreground hover:bg-secondary"
+                onClick={() => void handleToggleTemplate(ctxMenu.cardId, !ctxCard?.isTemplate)}
+              >
+                {ctxCard?.isTemplate ? "取消模板" : "设为模板"}
               </button>
               <button
                 type="button"

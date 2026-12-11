@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS users (
     theme_skin       VARCHAR(32) DEFAULT 'paper-edge', -- v2.1.0: 前端皮肤 ID；v2.3.0 默认改为 'paper-edge'（纸锋；'flat'=明澈 可选）
     ui_style         VARCHAR(16) DEFAULT 'paper_edge', -- v37: 皮肤风格 clarity/paper_edge（与 theme_skin 并存过渡）
     color_scheme     VARCHAR(8)  DEFAULT 'light',     -- v37: 明暗 light/dark，账号级持久化（替代仅 localStorage 的 data-theme）
-    is_demo          TINYINT NOT NULL DEFAULT 0,     -- v1.9.6: 1=演示数据（clearDemoData 仅按此标记清理）
+    is_demo          TINYINT NOT NULL DEFAULT 0,
+    is_template      TINYINT NOT NULL DEFAULT 0,   -- v80: 答题卡模板标记
+    template_note    VARCHAR(255),                  -- v80: 模板备注     -- v1.9.6: 1=演示数据（clearDemoData 仅按此标记清理）
     last_login_at    DATETIME,
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -161,6 +163,8 @@ CREATE TABLE IF NOT EXISTS answer_cards (
     knowledge_points_text TEXT,
     created_by       INT,
     is_demo          TINYINT NOT NULL DEFAULT 0,
+    is_template      TINYINT NOT NULL DEFAULT 0,   -- v80: 答题卡模板标记
+    template_note    VARCHAR(255),                  -- v80: 模板备注
     revision         INT NOT NULL DEFAULT 0,   -- v59: 保存计数器，导出 PDF 用它绑定快照（安全 R45）
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

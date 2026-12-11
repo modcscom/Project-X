@@ -1339,6 +1339,12 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ] });
 
+  // v80: 答题卡模板标记（与 SQLite v80 对齐）。
+  mariadbMigrations.push({ version: 80, name: "answer-card-template", sqls: [
+    "ALTER TABLE answer_cards ADD COLUMN is_template TINYINT NOT NULL DEFAULT 0",
+    "ALTER TABLE answer_cards ADD COLUMN template_note VARCHAR(255) NULL",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

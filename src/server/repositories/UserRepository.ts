@@ -36,6 +36,9 @@ export interface BatchStudentInput { username: string; name: string; student_num
 
 export interface BatchImportResult {
   created: number; skipped: number; errors: Array<{ row: BatchStudentInput; message: string }>; createdIds: number[];
+  /** 已存在（按学号命中）的学生 id：导入到新班级时这些学生也要一并进班，
+   *  否则同一份名单第二次导入到另一个班会出现「全班被跳过、班级 0 人」的假失败。 */
+  existingIds?: number[];
 }
 
 export class UserRepository {
@@ -154,14 +157,25 @@ export class UserRepository {
   }
 
   async batchCreateStudents(rows: BatchStudentInput[]): Promise<BatchImportResult> {
-    const result: BatchImportResult = { created: 0, skipped: 0, errors: [], createdIds: [] };
+    const result: BatchImportResult = { created: 0, skipped: 0, errors: [], createdIds: [], existingIds: [] };
     const prepared: Array<{ row: BatchStudentInput; username: string; hash: string; initialPassword: string }> = [];
     for (const row of rows) {
       const username = (row.username || row.student_number || "").trim();
       // 学号剥掉误填的 P 前缀：账号规则是 P+学号，学号本身不该带 P（否则拼出 PP2600100）
       const studentNumber = (row.student_number || "").trim().replace(/^[Pp]+/, "");
       if (!username || !studentNumber || !row.name) { result.errors.push({ row, message: "缺少用户名/学号/姓名" }); continue; }
-      if (await this.usernameExists(username) || await this.studentNumberExists(studentNumber)) { result.skipped++; result.errors.push({ row, message: "用户名或学号已存在" }); continue; }
+      if (await this.usernameExists(username) || await this.studentNumberExists(studentNumber)) {
+        result.skipped++;
+        result.errors.push({ row, message: "用户名或学号已存在" });
+        // 命中已有学生时把他的 id 带回去：调用方（导入到班级）需要把这些老学生也加入班级。
+        // 老数据里学号可能被写成「P260001」（账号名当学号），所以学号/账号两条路都要匹配。
+        const existing = await this.db.get<{ id: number }>(
+          "SELECT id FROM users WHERE is_active = 1 AND (student_number = ? OR username = ? OR username = ?) LIMIT 1",
+          studentNumber, studentNumber, `P${studentNumber}`
+        );
+        if (existing?.id) result.existingIds!.push(Number(existing.id));
+        continue;
+      }
       // 显式密码优先；缺失时生成不可推导随机初始密码（不再以学号兜底）
       const initialPassword = row.password || generateRandomInitialPassword();
       const passwordError = validateInitialPassword({ password: initialPassword, isStudent: true, studentNumber });

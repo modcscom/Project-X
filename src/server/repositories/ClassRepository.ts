@@ -3,6 +3,7 @@ import type { DbAdapter } from "../db";
 import { ensureExamParticipants, preserveStudentExamHistory } from "../services/examParticipants";
 import { captureExistingExamClasses, reanchorStudentExamClasses } from "../services/examClassMemberships";
 import { analysisCache } from "../services/analysisCache";
+import { ROLE_IDS } from "../auth/permissions";
 
 export interface GradeRecord {
   id: number;
@@ -159,6 +160,35 @@ export class ClassRepository {
       WHERE cs.class_id = ? AND u.is_active = 1
       ORDER BY u.student_number ASC, u.id ASC
     `, classId);
+  }
+
+  /**
+   * 未分班学生：只存在于 users（role=student），或只挂着**已归档**班级的学生。
+   * 花名册此前只按班级查，新建学生一旦没有选中班级就彻底从界面上消失（「保存了但没保存」）；
+   * 班级/年级删除是归档（class_students 关联保留），只关联归档班的学生同样谁都不显示。
+   * 这里统一按「没有在读归属」判定，商业网阅系统的「未分配」篮子就是这一口径。
+   */
+  async listUnassignedStudents(keyword?: string): Promise<ClassStudent[]> {
+    const like = keyword && keyword.trim() ? `%${keyword.trim()}%` : null;
+    const where = like
+      ? "AND (u.name LIKE ? OR u.student_number LIKE ? OR u.username LIKE ?)"
+      : "";
+    const params: unknown[] = [ROLE_IDS.STUDENT];
+    if (like) params.push(like, like, like);
+    return await this.db.all(`
+      SELECT u.id AS student_id, u.username, u.name, u.student_number, u.track,
+             u.created_at AS joined_at
+      FROM users u
+      WHERE u.is_active = 1 AND u.role_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM class_students cs
+          JOIN classes c ON c.id = cs.class_id
+          JOIN grades g ON g.id = c.grade_id
+          WHERE cs.student_id = u.id AND c.archived_at IS NULL AND g.archived_at IS NULL
+        )
+        ${where}
+      ORDER BY (u.student_number IS NULL OR u.student_number = ''), u.student_number ASC, u.id ASC
+    `, ...params);
   }
 
   async addStudent(classId: number, studentId: number): Promise<void> {

@@ -41,7 +41,7 @@ import {
 import { cpus } from "node:os";
 import path from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { enforceNodeRuntimeCve2026111497 } from "../../../shared/nodeRuntimeSecurity";
@@ -367,7 +367,9 @@ function toCardSummary(row: { id: string; title: string; updated_at?: string; up
     subject: (row as any).subject ?? undefined,
     subjectLabel: (row as any).subject_label ?? undefined,
     examDate: (row as any).exam_date ?? undefined,
-    updatedAt: row.updatedAt ?? row.updated_at ?? new Date(0).toISOString()
+    updatedAt: row.updatedAt ?? row.updated_at ?? new Date(0).toISOString(),
+    ...(Number((row as any).is_template ?? 0) === 1 ? { isTemplate: true } : {}),
+    ...((row as any).template_note ? { templateNote: String((row as any).template_note) } : {})
   };
 }
 
@@ -1482,9 +1484,11 @@ export async function createApp(): Promise<express.Express> {
     maxTotalBytes: MAX_GRADING_BATCH_TOTAL_BYTES, label: "答题卡批量上传",
   });
 
-  app.get("/api/cards", async (_req, res, next) => {
+  app.get("/api/cards", async (req, res, next) => {
     try {
-      res.json((await cardRepo.listCards()).map(toCardSummary));
+      // v80：默认排除模板卡（扫描端/考试建卡不该选到母版）；设计器用 includeTemplates=1 取全量。
+      const includeTemplates = req.query.includeTemplates === "1" || req.query.includeTemplates === "true";
+      res.json((await cardRepo.listCards({ includeTemplates })).map(toCardSummary));
     } catch (error) {
       next(error);
     }
@@ -2321,6 +2325,125 @@ export async function createApp(): Promise<express.Express> {
         referencedExamCount: referenced.length,
         referencedExamNames: visibleNames
       });
+    } catch (error) {
+      next(error);
+    }
+  }));
+
+  // ── 答题卡复制 / 模板（v80）─────────────────────────────
+
+  /** 复制卡片时的标题去重：原名 → 「原名（副本）」→「原名（副本 2）」……
+   *  先剥掉尾部已有的「（副本）」「（副本 N）」，避免复制副本得到「（副本）（副本）」。 */
+  async function buildCopyTitle(base: string): Promise<string> {
+    const trimmed = base.trim().replace(/（副本( \d+)?）$/u, "").trim() || "未命名答题卡";
+    const plain = `${trimmed}（副本）`;
+    if (!(await cardRepo.findByTitle(plain))) return plain;
+    for (let n = 2; n <= 99; n++) {
+      const candidate = `${trimmed}（副本 ${n}）`;
+      if (!(await cardRepo.findByTitle(candidate))) return candidate;
+    }
+    return `${trimmed}（副本 ${Date.now()}）`;
+  }
+
+  /**
+   * 复制卡片：读源卡 → 重排块/小题主键 → 落新卡 → 复制题图资产目录。
+   * 资产必须**实体复制**而不是共享引用：删除任一张卡都会 rm 掉自己的 assets 目录，
+   * 共享会让另一张卡的题图一起消失。
+   */
+  async function duplicateCard(sourceId: string, opts: { title?: string; asTemplate: boolean; note?: string | null; createdBy?: number }) {
+    const source = await cardRepo.findById(sourceId);
+    if (!source) return null;
+    const card = JSON.parse(JSON.stringify(source)) as AnswerCard;
+    const { randomUUID } = await import("node:crypto");
+    for (const block of card.bodyBlocks ?? []) {
+      block.id = randomUUID();
+      if (block.type === "subjective" && Array.isArray((block as any).questions)) {
+        for (const q of (block as any).questions) q.id = randomUUID();
+      }
+    }
+    card.title = (opts.title ?? "").trim() || await buildCopyTitle(card.title);
+    let newId = generateCardId(card.subject || "copy");
+    for (let attempt = 0; attempt < 100 && await cardRepo.findById(newId); attempt++) {
+      newId = generateCardId(`${card.subject || "copy"}_${attempt}`);
+    }
+    card.id = newId;
+    card.updatedAt = new Date().toISOString();
+    await saveCardWithLayout(cardRepo, card, opts.createdBy);
+    if (opts.asTemplate) await cardRepo.setTemplate(newId, true, opts.note ?? null);
+
+    const from = cardAssetsDir(sourceId);
+    if (existsSync(from)) {
+      try { await cp(from, cardAssetsDir(newId), { recursive: true }); } catch { /* 题图缺失不阻塞复制 */ }
+    }
+    return cardRepo.findById(newId);
+  }
+
+  app.post("/api/cards/:cardId/copy", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+    try {
+      const cardId = safeId(paramValue(req.params.cardId));
+      const body = (req.body ?? {}) as { title?: string; asTemplate?: boolean; templateNote?: string };
+      if (!await cardRepo.findById(cardId)) {
+        res.status(404).json({ message: "答题卡不存在" });
+        return;
+      }
+      const copy = await duplicateCard(cardId, {
+        title: typeof body.title === "string" ? body.title : undefined,
+        asTemplate: body.asTemplate === true,
+        note: typeof body.templateNote === "string" ? body.templateNote : null,
+        createdBy: req.user?.id
+      });
+      await recordLifecycleEvent({ entityType: "answer_card", entityId: copy!.id, action: "create", actorId: req.user?.id });
+      res.status(201).json({ ok: true, card: copy });
+    } catch (error) {
+      next(error);
+    }
+  }));
+
+  /** 从模板新建：等价于复制模板，且新卡一律是普通卡（is_template=0）。 */
+  app.post("/api/cards/:cardId/from-template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+    try {
+      const cardId = safeId(paramValue(req.params.cardId));
+      if (!await cardRepo.isTemplate(cardId)) {
+        res.status(400).json({ message: "该答题卡不是模板，无法「从模板新建」；请直接复制或先设为模板" });
+        return;
+      }
+      const body = (req.body ?? {}) as { title?: string };
+      const created = await duplicateCard(cardId, {
+        title: typeof body.title === "string" ? body.title : undefined,
+        asTemplate: false,
+        createdBy: req.user?.id
+      });
+      await recordLifecycleEvent({ entityType: "answer_card", entityId: created!.id, action: "create", actorId: req.user?.id });
+      res.status(201).json({ ok: true, card: created });
+    } catch (error) {
+      next(error);
+    }
+  }));
+
+  /** 设为模板 / 取消模板。 */
+  app.put("/api/cards/:cardId/template", answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE), async (req, res, next) => {
+    try {
+      const cardId = safeId(paramValue(req.params.cardId));
+      const body = (req.body ?? {}) as { isTemplate?: boolean; templateNote?: string | null };
+      if (!await cardRepo.findById(cardId)) {
+        res.status(404).json({ message: "答题卡不存在" });
+        return;
+      }
+      if (body.isTemplate === true) {
+        // 模板不参与考试：已被考试引用的卡片设为模板会让那场考试直接失去答题卡。
+        const examRepo = new ExamRepository();
+        const used = (await examRepo.listExams()).filter((e: any) => e.card_id === cardId);
+        if (used.length > 0) {
+          res.status(409).json({
+            message: `该答题卡已被 ${used.length} 场考试使用（如「${(used[0] as any).name}」），不能设为模板。请先复制一份作为模板。`,
+            referencedExamCount: used.length
+          });
+          return;
+        }
+      }
+      const note = body.templateNote === undefined ? undefined : (body.templateNote ?? null);
+      const ok = await cardRepo.setTemplate(cardId, body.isTemplate === true, note as any);
+      res.json({ ok, cardId, isTemplate: body.isTemplate === true });
     } catch (error) {
       next(error);
     }

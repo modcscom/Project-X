@@ -839,10 +839,12 @@ function App() {
   }
 
   async function refreshCards(loadFirst = false) {
-    const list = asArray<CardSummary>(await fetchJson<CardSummary[]>("/api/cards"));
+    // 设计器需要看到模板（is_template=1），扫描端/考试建卡走默认接口拿不到模板。
+    const list = asArray<CardSummary>(await fetchJson<CardSummary[]>("/api/cards?includeTemplates=1"));
     setCards(list);
-    if (loadFirst && list.length > 0) {
-      await loadCard(list[0].id);
+    const designable = list.filter((c) => !c.isTemplate);
+    if (loadFirst && designable.length > 0) {
+      await loadCard(designable[0].id);
     }
   }
 

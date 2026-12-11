@@ -42,6 +42,8 @@ export interface CardSummary {
   created_by_name?: string;
   has_original_paper?: boolean;
   original_paper_filename?: string;
+  is_template?: number;
+  template_note?: string | null;
 }
 
 function normalizeOptionLayout(value: unknown): ObjectiveOptionLayout {
@@ -259,13 +261,34 @@ export class CardRepository {
     }
   }
 
-  async listCards(): Promise<CardSummary[]> {
+  /**
+   * 卡片列表。默认不返回模板（模板只用于「从模板新建」，扫描端与考试建卡都不该选到它）；
+   * `includeTemplates` 打开后返回全部，并带上 is_template 供设计器分组显示。
+   */
+  async listCards(opts?: { includeTemplates?: boolean }): Promise<CardSummary[]> {
+    const where = opts?.includeTemplates ? "" : "WHERE COALESCE(c.is_template, 0) = 0";
     return await this.db.all(`
       SELECT c.id, c.title, c.subject, c.subject_label, c.updated_at, u.name as created_by_name,
-             c.has_original_paper, c.original_paper_filename
+             c.has_original_paper, c.original_paper_filename, c.is_template, c.template_note
       FROM answer_cards c LEFT JOIN users u ON u.id = c.created_by
+      ${where}
       ORDER BY c.updated_at DESC
     `);
+  }
+
+  /** 设为/取消模板。模板不参与扫描，取消后回到普通卡列表。 */
+  async setTemplate(cardId: string, isTemplate: boolean, note?: string | null): Promise<boolean> {
+    const result = await this.db.run(
+      "UPDATE answer_cards SET is_template = ?, template_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+      isTemplate ? 1 : 0, note ?? null, cardId
+    );
+    return result.changes > 0;
+  }
+
+  /** 卡片是否为模板（复制/考试绑定前需要拒绝模板卡）。 */
+  async isTemplate(cardId: string): Promise<boolean> {
+    const row = await this.db.get<{ is_template?: number }>("SELECT is_template FROM answer_cards WHERE id = ?", cardId);
+    return Number(row?.is_template ?? 0) === 1;
   }
 
   async findById(cardId: string): Promise<AnswerCard | null> {

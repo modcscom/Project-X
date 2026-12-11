@@ -845,7 +845,8 @@ export function ExamManagePage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={CARD_PLACEHOLDER} disabled>选择答题卡</SelectItem>
-                  {cards.map((c) => (<SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>))}
+                  {/* v80：模板卡不能直接绑考试，否则模板会被扫描/阅卷引用；只列普通卡 */}
+                  {cards.filter((c) => !c.isTemplate).map((c) => (<SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>))}
                 </SelectContent>
               </Select>
               <Select value={newExamMode} onValueChange={(v) => setNewExamMode(v === "formal" ? "formal" : "quiz")}>

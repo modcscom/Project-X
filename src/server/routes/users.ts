@@ -163,7 +163,18 @@ router.put("/:id", async (req: Request, res: Response) => {
       }
       params.is_active = is_active ? 1 : 0;
     }
-    if (student_number !== undefined) params.student_number = String(student_number);
+    if (student_number !== undefined) {
+      const nextNumber = String(student_number).trim();
+      // 学号是扫描识别与成绩落库的唯一键：改成已被占用的号码会在写入时撞唯一约束、
+      // 以 500 的形式暴露给前端（「保存了但没保存」的又一种表象），这里先给出明确冲突。
+      if (nextNumber && nextNumber !== String(existing.student_number ?? "")) {
+        if (await userRepo.studentNumberExists(nextNumber)) {
+          res.status(409).json({ message: `学号「${nextNumber}」已被其他学生占用，请改用其他学号` });
+          return;
+        }
+      }
+      params.student_number = nextNumber;
+    }
     if (track !== undefined) {
       if (track !== null && track !== "" && !["arts", "science"].includes(String(track))) {
         res.status(400).json({ message: "无效的文理分科，仅支持 arts（文科）/ science（理科）" });
@@ -269,12 +280,18 @@ router.post("/import-students", async (req: Request, res: Response) => {
       res.status(400).json({ message: "请提供 students 数组" });
       return;
     }
-    const rows: BatchStudentInput[] = students.map((s: Record<string, unknown>) => ({
-      username: String(s.username ?? s.student_number ?? ""),
-      name: String(s.name ?? ""),
-      student_number: String(s.student_number ?? ""),
-      password: s.password ? String(s.password) : undefined
-    }));
+    // 学号规范化：导入表里常见的「P260001」（账号名）和「p260001」不能当成学号，
+    // 否则扫描端按答题卡涂的 260001 永远匹配不上这个人（表现为「扫了但看不到」）。
+    const normalizeNumber = (raw: unknown): string => String(raw ?? "").trim().replace(/^[Pp]+/, "");
+    const rows: BatchStudentInput[] = students.map((s: Record<string, unknown>) => {
+      const number = normalizeNumber(s.student_number);
+      return {
+        username: String(s.username ?? "").trim() || `P${number}`,
+        name: String(s.name ?? "").trim(),
+        student_number: number,
+        password: s.password ? String(s.password) : undefined
+      };
+    });
     const result = await userRepo.batchCreateStudents(rows);
     res.json(result);
   } catch (error) {

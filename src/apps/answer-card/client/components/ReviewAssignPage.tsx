@@ -42,6 +42,9 @@ type TeacherOption = { id: number; name: string; subject: string | null };
 type AssignmentInput = { teacherId: number; count: number };
 type BlockQuestion = { number: number; score: number | null };
 
+/** Radix Select 不允许空字符串作为 value，未选择用哨兵值表达（否则下拉点不开）。 */
+const NONE = "__none__";
+
 export function ReviewAssignPage({ examId }: Props) {
   const [blocks, setBlocks] = useState<ReviewBlockSummary[]>([]);
   const [selectedBlockId, setSelectedBlockId] = useState("");
@@ -71,11 +74,17 @@ export function ReviewAssignPage({ examId }: Props) {
       .finally(() => setLoading(false));
   }, [examId]);
 
-  // 加载教师列表
+  // 加载教师列表：失败或无候选时必须说清原因，不能留一个点开是空的下拉
+  const [teachersError, setTeachersError] = useState("");
   useEffect(() => {
     fetchJson<{ ok: boolean; data: TeacherOption[] }>(`/api/review-assign/exams/${examId}/eligible-teachers`)
       .then((res) => { if (res.ok) setTeachers(res.data); })
-      .catch(() => {});
+      .catch((err) => {
+        setTeachers([]);
+        setTeachersError(err instanceof Error && err.message
+          ? `无法加载可分配教师：${err.message}`
+          : "无法加载可分配教师：仅学年主任或管理员可以分配阅卷任务");
+      });
   }, [examId]);
 
   // 选择题块时加载分配
@@ -391,16 +400,24 @@ export function ReviewAssignPage({ examId }: Props) {
               </div>
             )}
 
+            {(teachersError || (teachers.length === 0 && !loading)) && (
+              <p className="m-0 rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">
+                {teachersError || "没有可分配的同科同年级教师：请先在「学生管理 → 教师配置」给教师设置任教科目与班级，并确认该教师不在权限矩阵中被关闭「可分配」。"}
+              </p>
+            )}
+
             {inputs.map((input, idx) => (
               <div key={idx} className="flex flex-wrap items-center gap-2">
                 <Select
-                  value={input.teacherId > 0 ? String(input.teacherId) : ""}
-                  onValueChange={(v) => updateInput(idx, "teacherId", Number(v))}
+                  value={input.teacherId > 0 ? String(input.teacherId) : NONE}
+                  onValueChange={(v) => { if (v !== NONE) updateInput(idx, "teacherId", Number(v)); }}
                 >
                   <SelectTrigger className="w-48" aria-label="选择教师">
                     <SelectValue placeholder="选择教师..." />
                   </SelectTrigger>
                   <SelectContent>
+                    {/* Radix Select 不接受空字符串 value：此前 value="" 会让下拉打不开（只有空白项） */}
+                    <SelectItem value={NONE} disabled>选择教师...</SelectItem>
                     {teachers.map((t) => (
                       <SelectItem key={t.id} value={String(t.id)}>
                         {t.name}{t.subject ? ` (${t.subject})` : ""}
