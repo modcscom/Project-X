@@ -134,6 +134,15 @@ function regularFont(doc: PDFKit.PDFDocument): string {
   return REGISTERED_FONT_NAME;
 }
 
+/**
+ * 供非答题卡版式的 PDF（如质量分析报告）复用同一套中文字体探测逻辑。
+ * 返回注册后的字体名，调用方后续 `doc.font(返回值)` 即可输出中文。
+ */
+export function applyChineseFont(doc: PDFKit.PDFDocument): string {
+  setupRegularFont(doc);
+  return REGISTERED_FONT_NAME;
+}
+
 function pt(mm: number): number {
   return mm * MM_TO_PT;
 }

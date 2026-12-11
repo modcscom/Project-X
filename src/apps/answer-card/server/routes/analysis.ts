@@ -20,6 +20,8 @@ import { requireExamAccess, getVisibleExamIds, validateExamIdsAccess, makeViewPe
 import { requirePermission, authMiddleware } from "../../../../server/middleware/auth";
 import { PERMISSIONS } from "../../../../server/auth/permissions";
 import { ScoreRepository } from "../../../../server/repositories/ScoreRepository";
+import { ExamRepository } from "../../../../server/repositories/ExamRepository";
+import { createAnalysisReportPdf } from "../analysis-report";
 import { canReadGroup } from "../../../../server/routes/exam-groups-helpers";
 import {
   getAnalysisThresholds, validateThresholdsInput, invalidateAnalysisThresholdsCache,
@@ -403,6 +405,87 @@ router.get("/exams/:examId/distribution", requireExamAccess, requireViewCharts, 
     const mode = (req.query.mode as string) === "class" ? "class" : "subject";
     const dist = await analysisRepo.getExamDistribution(Number(req.params.examId), mode);
     res.json(dist);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── 质量分析报告（PDF）：按考试/班级导出纸质归档件 ──
+// 数据口径与页面完全一致（复用 AnalysisRepository），不在这里重算统计；
+// 班级筛选时不出班级对比表，全部班级时按实际参与班级列出横向对比。
+router.get("/exams/:examId/report.pdf", requireExamAccess, requireViewCharts, async (req, res, next) => {
+  try {
+    const examId = Number(req.params.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      res.status(400).json({ message: "examId 必须是正整数" });
+      return;
+    }
+    const rawClassId = req.query.classId;
+    const classId = rawClassId == null || String(rawClassId).trim() === "" ? undefined : Number(rawClassId);
+    if (classId !== undefined && (!Number.isInteger(classId) || classId < 0)) {
+      res.status(400).json({ message: "classId 必须是 ≥ 0 的整数（0=无班级）" });
+      return;
+    }
+
+    const exam = await new ExamRepository().findExamById(examId);
+    if (!exam) {
+      res.status(404).json({ message: "考试不存在" });
+      return;
+    }
+
+    const analysisRepo = new AnalysisRepository();
+    const [overview, metrics, questions, classList, thresholds] = await Promise.all([
+      analysisRepo.getExamOverview(examId, classId),
+      analysisRepo.getExamMetrics(examId, classId),
+      analysisRepo.getQuestionAnalysis(examId, classId),
+      analysisRepo.getExamClasses(examId),
+      getAnalysisThresholds()
+    ]);
+
+    let classes: Awaited<ReturnType<AnalysisRepository["getClassComparison"]>>["classes"] = [];
+    let scopeLabel = "全部班级";
+    if (classId === undefined) {
+      if (classList.length > 1) {
+        const comparison = await analysisRepo.getClassComparison(examId, classList.map((item) => item.classId), false);
+        classes = comparison.classes;
+      }
+    } else {
+      const target = classList.find((item) => item.classId === classId);
+      scopeLabel = target
+        ? (target.gradeName ? `${target.gradeName}${target.className}` : target.className)
+        : (classId === 0 ? "未分配班级" : `班级 #${classId}`);
+    }
+
+    const now = new Date();
+    const generatedAt = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(now);
+
+    const doc = createAnalysisReportPdf({
+      examName: exam.name,
+      subject: exam.subject ?? null,
+      scopeLabel,
+      generatedAt,
+      overview,
+      metrics,
+      questions,
+      classes,
+      passLineRatio: thresholds.passRate,
+      excellentLineRatio: thresholds.excellentRate
+    });
+
+    const filename = encodeURIComponent(`${exam.name || `考试${examId}`}_质量分析报告.pdf`);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${filename}`);
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    doc.pipe(res);
+    doc.end();
   } catch (error) {
     next(error);
   }

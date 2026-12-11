@@ -389,6 +389,22 @@ export function ScoreDetailPage({ examId, examName, subject, onBack }: Props) {
         </Select>
 
         <Button variant="primary" size="sm" icon={<Download />} onClick={() => setShowExport(true)}>导出</Button>
+        <Button
+          variant="outline"
+          size="sm"
+          icon={<FileText />}
+          title="导出当前班级范围的质量分析报告（PDF，含总体指标、分数段、班级对比与逐题明细）"
+          onClick={() => {
+            const params = new URLSearchParams();
+            if (classId) params.set("classId", classId);
+            downloadBlob(
+              `/api/analysis/exams/${examId}/report.pdf?${params.toString()}`,
+              `${examName}_质量分析报告.pdf`
+            ).catch(() => {});
+          }}
+        >
+          分析报告
+        </Button>
         {isAdmin && (
           <Button
             variant="ghost"

@@ -214,9 +214,13 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
         setDraftScores(newScores);
 
         // Issue #174: 提交后试卷离开已领队列（待复核会回到池中），刷新队列
+        // v85: 保存后停在原位置顺延下一份，而不是跳回第 1 份——跳回会让老师重复看到
+        // 已批过的卷子、也丢失「批到第几份」的连续感。
+        const nextLength = Math.max(queue.length - 1, 0);
+        const nextIndex = Math.min(currentIndex, Math.max(nextLength - 1, 0));
         setQueue((prev) => prev.filter((item) => item.id !== current.id));
-        setCurrentIndex(0);
-        saveSession(0, newScores);
+        setCurrentIndex(nextIndex);
+        saveSession(nextIndex, newScores);
         void fetchQueue().then(setQueue).catch((err: Error) => setError(err.message));
       }
     } catch (err: any) {
