@@ -499,7 +499,8 @@ function drawSubjectiveQuestion(
         width: pt(image.rect.width),
         height: pt(image.rect.height)
       });
-      drawRect(doc, image.rect, { stroke: "#555", lineWidth: 0.15 });
+      // 图片外框默认不画（扫描件自带白边时画框会让周围显得又空又脏），需要时在图片设置里勾选。
+      if (image.border === true) drawRect(doc, image.rect, { stroke: "#555", lineWidth: 0.15 });
     } else {
       drawRect(doc, image.rect, { stroke: "#999", lineWidth: 0.15 });
       drawCenteredText(doc, "图片缺失", image.rect.x, image.rect.y + image.rect.height / 2 - 2, image.rect.width, 8);

@@ -131,6 +131,12 @@ export type SubjectiveQuestion = {
     widthMm: number;
     heightMm: number;
     align: "left" | "center" | "right";
+    /** 水平微调（mm，正数右移、负数左移），叠加在 align 基准之上，最终夹在作答区内。 */
+    offsetXMm?: number;
+    /** 垂直微调（mm，正数下移、负数上移），相对作答区默认图片起始位置。 */
+    offsetYMm?: number;
+    /** 是否给图片画外框（默认不画，避免扫描件自带白边被框住显得空白大）。 */
+    border?: boolean;
   }>;
   minHeightMm: number;
   /**
@@ -285,7 +291,7 @@ export type SubjectiveRenderItem = {
   annotationLines?: Array<{ text: string; rect: Rect; runs?: RichTextRun[] }>;
   blankLabelStyle?: BlankLabelStyle;
   blankLabelSlotWidth?: number;
-  images: Array<{ assetId: string; originalName?: string; rect: Rect }>;
+  images: Array<{ assetId: string; originalName?: string; rect: Rect; border?: boolean }>;
   /** kind === "choice" 时逐个选项的字母与填涂方框位置 */
   choiceItems?: Array<{ label: string; box: Rect }>;
 };

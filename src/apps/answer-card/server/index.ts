@@ -304,6 +304,18 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
               breakBefore: q.breakBefore === true ? true : undefined,
               fullRow: q.fullRow === true ? true : undefined,
             };
+            // 题图落位参数：宽高与偏移都夹在合理范围，防止超大值把版面撑爆。
+            if (Array.isArray(q.images)) {
+              normalized.images = q.images.slice(0, 12).map((image: any) => ({
+                ...image,
+                widthMm: clampNumber(image?.widthMm, 1, 400, 40),
+                heightMm: clampNumber(image?.heightMm, 1, 400, 30),
+                offsetXMm: clampNumber(image?.offsetXMm, -200, 200, 0),
+                offsetYMm: clampNumber(image?.offsetYMm, -200, 200, 0),
+                align: image?.align === "left" || image?.align === "right" ? image.align : "center",
+                border: image?.border === true ? true : undefined
+              }));
+            }
             // 作文格参数上限校验，防止 targetChars/rows/columns 过大导致布局与 PDF 生成 DoS。
             if (q.essayGrid) {
               const g = q.essayGrid;

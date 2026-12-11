@@ -1415,16 +1415,58 @@ export function SubjectiveEditor({
                         arr.splice(to, 0, moved);
                       });
                     }}
-                    className="flex items-center gap-1.5 rounded-md border border-transparent px-1 py-1 text-xs text-secondary-foreground hover:border-border-subtle hover:bg-secondary"
+                    className="rounded-md border border-transparent px-1 py-1 text-xs text-secondary-foreground hover:border-border-subtle hover:bg-secondary"
                     key={`${image.assetId}_${index}`}
                   >
-                    <span className="cursor-grab select-none text-muted-foreground" title="拖拽排序">⋮⋮</span>
-                    <span className="min-w-0 flex-1 truncate" title={image.originalName ?? image.assetId}>{image.originalName ?? image.assetId}</span>
-                    <Input type="number" min={10} value={image.widthMm} onChange={(event) => updateQuestion(question.id, (draft) => void ((draft.images![index].widthMm = Number(event.target.value))))} className="w-20" />
-                    <Input type="number" min={10} value={image.heightMm} onChange={(event) => updateQuestion(question.id, (draft) => void ((draft.images![index].heightMm = Number(event.target.value))))} className="w-20" />
-                    <Button variant="ghost" size="icon-sm" aria-label="上移" disabled={index === 0} onClick={() => updateQuestion(question.id, (draft) => { const arr = draft.images ?? []; if (index>0) { const t=arr[index-1]; arr[index-1]=arr[index]; arr[index]=t; } })}><ArrowUp size={14} /></Button>
-                    <Button variant="ghost" size="icon-sm" aria-label="下移" disabled={index === (question.images?.length ?? 0)-1} onClick={() => updateQuestion(question.id, (draft) => { const arr = draft.images ?? []; if (index < arr.length-1) { const t=arr[index+1]; arr[index+1]=arr[index]; arr[index]=t; } })}><ArrowDown size={14} /></Button>
-                    <Button variant="ghost" size="icon-sm" aria-label="删除图片" className="text-destructive-fg hover:bg-destructive-soft" onClick={() => updateQuestion(question.id, (draft) => void (draft.images = (draft.images ?? []).filter((_, i) => i !== index)))}><Trash2 size={14} /></Button>
+                    <div className="flex items-center gap-1.5">
+                      <span className="cursor-grab select-none text-muted-foreground" title="拖拽排序">⋮⋮</span>
+                      <span className="min-w-0 flex-1 truncate" title={image.originalName ?? image.assetId}>{image.originalName ?? image.assetId}</span>
+                      <Input type="number" min={1} title="宽（mm）" value={image.widthMm} onChange={(event) => updateQuestion(question.id, (draft) => void ((draft.images![index].widthMm = Number(event.target.value))))} className="w-20" />
+                      <Input type="number" min={1} title="高（mm）" value={image.heightMm} onChange={(event) => updateQuestion(question.id, (draft) => void ((draft.images![index].heightMm = Number(event.target.value))))} className="w-20" />
+                      <Button variant="ghost" size="icon-sm" aria-label="上移" disabled={index === 0} onClick={() => updateQuestion(question.id, (draft) => { const arr = draft.images ?? []; if (index>0) { const t=arr[index-1]; arr[index-1]=arr[index]; arr[index]=t; } })}><ArrowUp size={14} /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="下移" disabled={index === (question.images?.length ?? 0)-1} onClick={() => updateQuestion(question.id, (draft) => { const arr = draft.images ?? []; if (index < arr.length-1) { const t=arr[index+1]; arr[index+1]=arr[index]; arr[index]=t; } })}><ArrowDown size={14} /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="删除图片" className="text-destructive-fg hover:bg-destructive-soft" onClick={() => updateQuestion(question.id, (draft) => void (draft.images = (draft.images ?? []).filter((_, i) => i !== index)))}><Trash2 size={14} /></Button>
+                    </div>
+                    {/* 图片在作答区里的相对位置：水平基准 + 水平/垂直微调，另可开启外框 */}
+                    <div className="mt-1 flex items-center gap-1.5 pl-5">
+                      <Select
+                        value={image.align ?? "center"}
+                        onValueChange={(value) => updateQuestion(question.id, (draft) => void (draft.images![index].align = value as "left" | "center" | "right"))}
+                      >
+                        <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="left">靠左</SelectItem>
+                          <SelectItem value="center">居中</SelectItem>
+                          <SelectItem value="right">靠右</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <span className="text-muted-foreground" title="相对上面基准的水平偏移，正数右移">↔</span>
+                      <Input
+                        type="number"
+                        step={1}
+                        title="水平偏移（mm，正数右移、负数左移）"
+                        value={image.offsetXMm ?? 0}
+                        onChange={(event) => updateQuestion(question.id, (draft) => void (draft.images![index].offsetXMm = Number(event.target.value) || undefined))}
+                        className="w-16"
+                      />
+                      <span className="text-muted-foreground" title="相对作答区顶部的垂直偏移，正数下移">↕</span>
+                      <Input
+                        type="number"
+                        step={1}
+                        title="垂直偏移（mm，正数下移、负数上移）"
+                        value={image.offsetYMm ?? 0}
+                        onChange={(event) => updateQuestion(question.id, (draft) => void (draft.images![index].offsetYMm = Number(event.target.value) || undefined))}
+                        className="w-16"
+                      />
+                      <label className="ml-auto inline-flex items-center gap-1 text-xs text-secondary-foreground">
+                        <input
+                          type="checkbox"
+                          checked={image.border === true}
+                          onChange={(event) => updateQuestion(question.id, (draft) => void (draft.images![index].border = event.target.checked ? true : undefined))}
+                        />
+                        外框
+                      </label>
+                    </div>
                   </div>
                 ))}
           </Panel>
@@ -1956,7 +1998,7 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
             <g key={image.assetId}>
               {/* 受控资源路由在 /api 下（#202 移除了公开 /assets 静态目录），少了 /api 前缀会 404 */}
               <image href={apiUrl(`/api/assets/${card.id}/${image.assetId}`)} x={image.rect.x} y={image.rect.y} width={image.rect.width} height={image.rect.height} preserveAspectRatio="xMidYMid meet" />
-              <rect {...image.rect} fill="none" stroke="#666" strokeWidth="0.18" />
+              {image.border ? <rect {...image.rect} fill="none" stroke="#666" strokeWidth="0.18" /> : null}
             </g>
           ))}
         </g>

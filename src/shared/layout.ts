@@ -1098,9 +1098,40 @@ type FillBlankCellLayout = {
   blanks: Rect[];
   blankLabels: string[];
   blankRightAnnotations: string[];
-  images: Array<{ assetId: string; originalName?: string; rect: Rect }>;
+  images: QuestionImageRender[];
   bottom: number;
 };
+
+type QuestionImageRender = { assetId: string; originalName?: string; rect: Rect; border: boolean };
+
+/**
+ * 单张题图的落位：按 mm 宽高摆放（超过可用宽按比例缩），
+ * align 决定水平基准，offsetXMm / offsetYMm 是相对基准的微调，
+ * 最后统一夹在作答区内，避免负偏移或超大偏移把图拱出框外。
+ */
+function placeQuestionImage(
+  image: NonNullable<SubjectiveQuestion["images"]>[number],
+  area: Rect,
+  baseY: number
+): { rect: Rect; scaled: boolean } {
+  const inset = area.width > 40 ? 4 : 2;
+  const maxWidth = Math.max(10, area.width - inset * 2);
+  const scale = image.widthMm > maxWidth ? maxWidth / image.widthMm : 1;
+  const width = Math.max(2, image.widthMm * scale);
+  const height = Math.max(2, image.heightMm * scale);
+  const baseX =
+    image.align === "center"
+      ? area.x + (area.width - width) / 2
+      : image.align === "right"
+        ? area.x + area.width - width - inset
+        : area.x + inset;
+  const rawX = baseX + (image.offsetXMm ?? 0);
+  const minX = area.x + 0.5;
+  const maxX = area.x + area.width - width - 0.5;
+  const x = maxX <= minX ? minX : Math.min(Math.max(rawX, minX), maxX);
+  const y = Math.max(area.y + 0.5, baseY + (image.offsetYMm ?? 0));
+  return { rect: rect(round(x), round(y), width, height), scaled: scale < 1 };
+}
 
 /**
  * 填空题块单元格内容布局：文字注释（折行）→ 逐空横线（每空独立宽度，可换行）→ 图片。
@@ -1167,23 +1198,20 @@ function layoutFillBlankCell(
   });
   const blanksBottom = blanks.length > 0 ? Math.max(...blanks.map((blank) => blank.y + blank.height)) : cursorY;
 
-  const images: Array<{ assetId: string; originalName?: string; rect: Rect }> = [];
+  const images: Array<{ assetId: string; originalName?: string; rect: Rect; border: boolean }> = [];
   let imageY = blanksBottom + 2;
   for (const image of question.images ?? []) {
-    const maxImageWidth = Math.max(10, cellRect.width - 4);
-    const scale = image.widthMm > maxImageWidth ? maxImageWidth / image.widthMm : 1;
-    const imageWidth = image.widthMm * scale;
-    const imageHeight = image.heightMm * scale;
-    const imageX =
-      image.align === "center"
-        ? cellRect.x + (cellRect.width - imageWidth) / 2
-        : image.align === "right"
-          ? cellRect.x + cellRect.width - imageWidth - 2
-          : cellRect.x + 2;
-    const imageRect = rect(imageX, imageY, imageWidth, imageHeight);
-    images.push({ assetId: image.assetId, originalName: image.originalName, rect: imageRect });
-    if (pushImageElement) pushImageElement({ assetId: image.assetId, originalName: image.originalName, rect: imageRect });
-    imageY += imageHeight + BLANK_IMAGE_GAP_Y;
+    const placed = placeQuestionImage(image, cellRect, imageY);
+    images.push({
+      assetId: image.assetId,
+      originalName: image.originalName,
+      rect: placed.rect,
+      border: image.border === true
+    });
+    if (pushImageElement) {
+      pushImageElement({ assetId: image.assetId, originalName: image.originalName, rect: placed.rect });
+    }
+    imageY = placed.rect.y + placed.rect.height + BLANK_IMAGE_GAP_Y;
   }
   const bottom = images.length > 0 ? imageY - BLANK_IMAGE_GAP_Y : blanksBottom;
 
@@ -1346,12 +1374,20 @@ function subjectiveQuestionHeight(question: SubjectiveQuestion, columnWidth = BO
   const scoreHeader = activeLayoutVersion === 1 && question.style === "manual_score_grid" ? 11 : 0;
   const blanksHeight = question.kind === "blank" ? answerBlankLinesHeight(question) : 0;
   const choiceHeight = question.kind === "choice" ? choiceTotalHeight(question) : 0;
-  const imageHeight = (question.images ?? []).reduce((sum, image) => sum + image.heightMm + 3, 0);
+  // 图片按 mm 高占位；垂直偏移为正时还要多让出这段距离，否则会压到下一题。
+  const imageHeight = (question.images ?? []).reduce(
+    (sum, image) => sum + image.heightMm + Math.max(0, image.offsetYMm ?? 0) + 2,
+    0
+  );
   const annotationHeight = answerAnnotationHeight(question, columnWidth);
   const fixedLinesHeight = fixedAnswerLinesHeight(question);
   // 填空型小题的高度由 answerBlankLinesHeight 从题目矩形顶部起算（含得分格与题号行），
   // 不再叠 baseInset，否则会白出一大块；选择题的选项高度同样自带题号行。
-  const baseInset = question.kind === "blank" ? 0 : question.kind === "choice" ? 2 : 18;
+  // 纯图片小题（作图题常见）没有得分格时首图从 +8 起，留 10 的顶端余量就够，不必按 18 计。
+  const headerlessImageOnly =
+    (question.images?.length ?? 0) > 0 &&
+    !(question.style === "manual_score_grid" && question.scoreGrid?.enabled !== false && question.score > 0);
+  const baseInset = question.kind === "blank" ? 0 : question.kind === "choice" ? 2 : headerlessImageOnly ? 10 : 18;
   return Math.max(
     question.minHeightMm,
     baseInset + scoreHeader + blanksHeight + choiceHeight + imageHeight + annotationHeight,
@@ -1440,7 +1476,7 @@ function addSubjectiveQuestion(
   const blanks: Rect[] = [];
   const blankLabels: string[] = [];
   const blankRightAnnotations: string[] = [];
-  const images: Array<{ assetId: string; originalName?: string; rect: Rect }> = [];
+  const images: QuestionImageRender[] = [];
   const choiceItems: Array<{ label: string; box: Rect }> = [];
 
   if (question.style === "manual_score_grid" && question.scoreGrid?.enabled !== false) {
@@ -1503,32 +1539,36 @@ function addSubjectiveQuestion(
     choiceItems.push(...layoutChoiceItems(question, choiceArea));
   }
 
-  let imageY = contentRect.y + 12 + annotationOffset;
+  let imageY = activeLayoutVersion >= 2
+    ? questionRect.y + answerBlankTopOffset(question) + annotationOffset
+    : contentRect.y + 8 + annotationOffset;
+  // 图片可活动区域从得分格下沿起算：负的垂直偏移顶多贴到得分格，不会压住分数。
+  const imageArea = rect(
+    questionRect.x,
+    hasV2ScoreHeader ? questionRect.y + 14 : questionRect.y,
+    questionRect.width,
+    questionRect.height - (hasV2ScoreHeader ? 14 : 0)
+  );
   for (const image of question.images ?? []) {
-    const maxImageWidth = Math.max(10, questionRect.width - 12);
-    const scale = image.widthMm > maxImageWidth ? maxImageWidth / image.widthMm : 1;
-    const imageWidth = image.widthMm * scale;
-    const imageHeight = image.heightMm * scale;
-    if (scale < 1) {
+    const placed = placeQuestionImage(image, imageArea, imageY);
+    if (placed.scaled) {
       ACTIVE_WARNINGS.push(`${block.title} 第 ${question.number} 题的图片宽度超过当前版面，已按比例缩小。`);
     }
-    const x =
-      image.align === "center"
-        ? questionRect.x + (questionRect.width - imageWidth) / 2
-        : image.align === "right"
-          ? questionRect.x + questionRect.width - imageWidth - 4
-          : questionRect.x + 6;
-    const imageRect = rect(x, imageY, imageWidth, imageHeight);
-    images.push({ assetId: image.assetId, originalName: image.originalName, rect: imageRect });
+    images.push({
+      assetId: image.assetId,
+      originalName: image.originalName,
+      rect: placed.rect,
+      border: image.border === true
+    });
     page.elements.push({
       id: `p${page.pageNumber}_image_${block.id}_${question.id}_${image.assetId}`,
       type: "image_area",
       blockId: block.id,
       questionId: question.id,
       assetId: image.assetId,
-      rect: imageRect
+      rect: placed.rect
     });
-    imageY += imageHeight + 3;
+    imageY = placed.rect.y + placed.rect.height + 2;
   }
 
   page.elements.push({
