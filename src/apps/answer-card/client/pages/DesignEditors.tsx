@@ -653,6 +653,40 @@ export function SubjectiveEditor({
             {layoutVersion >= 2 && (block.questions[0]?.score ?? 0) <= 0 && (
               <p className="rounded-md border border-warning-border bg-warning-soft p-2 text-xs text-warning-fg">满分为 0，暂不生成分数格。请先设置满分。</p>
             )}
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="小题排布">
+                <Select
+                  value={block.fillBlankLayout === "grid" ? "grid" : "flow"}
+                  onValueChange={(value) => onChange((draft) => {
+                    if (draft.type !== "subjective") return;
+                    draft.fillBlankLayout = value === "grid" ? "grid" : undefined;
+                  })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="flow">自动接排（仿标准卡）</SelectItem>
+                    <SelectItem value="grid">每题一行（旧版留白多）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="题行间距(mm)">
+                <Input
+                  type="number"
+                  min={0}
+                  max={12}
+                  step={0.4}
+                  value={block.fillBlankRowGapMm ?? 2.4}
+                  onChange={(event) => onChange((draft) => {
+                    if (draft.type !== "subjective") return;
+                    const raw = Number(event.target.value);
+                    draft.fillBlankRowGapMm = Number.isFinite(raw) ? Math.max(0, Math.min(12, raw)) : undefined;
+                  })}
+                />
+              </Field>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              自动接排：小题在同一行接续排、放不下才换行，行高按内容压紧。个别题要在下方「第 N 题」卡片里勾「另起一行」或「独占整行」做微调。
+            </p>
           </>
         )}
         {!isEssayBlock && block.questions.map((question) => (
@@ -713,6 +747,24 @@ export function SubjectiveEditor({
             </div>
             {isFillBlankBlock ? (
               <>
+                <div className="flex flex-wrap items-center gap-3 border-l-2 border-border-subtle pl-2 text-xs text-secondary-foreground">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={question.breakBefore === true}
+                      onChange={(event) => updateQuestion(question.id, (draft) => void (draft.breakBefore = event.target.checked || undefined))}
+                    />
+                    另起一行
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={question.fullRow === true}
+                      onChange={(event) => updateQuestion(question.id, (draft) => void (draft.fullRow = event.target.checked || undefined))}
+                    />
+                    独占整行
+                  </label>
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Field label="空数">
                     <Input

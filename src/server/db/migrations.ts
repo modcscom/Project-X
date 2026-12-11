@@ -1438,6 +1438,15 @@ MIGRATIONS.push({ version: 72, name: "subjective-block-layout-columns", up(db) {
   addColumnIfMissing(db, "subjective_blocks", "layout_columns", "INTEGER DEFAULT 1");
 } });
 
+// v73：填空题块「流式接排」与手动微调。存量块留 NULL，读取时按 flow + 默认行距处理，
+// 因此老卡片第一次打开会按新排法重排（更紧凑），需要旧排法可在设计器里切回「每题一行」。
+MIGRATIONS.push({ version: 73, name: "fill-blank-flow-layout", up(db) {
+  addColumnIfMissing(db, "subjective_blocks", "fill_blank_layout", "TEXT");
+  addColumnIfMissing(db, "subjective_blocks", "fill_blank_row_gap", "REAL");
+  addColumnIfMissing(db, "subjective_questions", "break_before", "INTEGER DEFAULT 0");
+  addColumnIfMissing(db, "subjective_questions", "full_row", "INTEGER DEFAULT 0");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

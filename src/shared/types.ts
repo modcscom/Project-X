@@ -103,6 +103,16 @@ export type SubjectiveQuestion = {
     align: "left" | "center" | "right";
   }>;
   minHeightMm: number;
+  /**
+   * 填空流式接排时的微调：该题强制另起一行（前面已有题时先换行）。
+   * 仅在填空题块、块排版为 flow 时生效。
+   */
+  breakBefore?: boolean;
+  /**
+   * 填空流式接排时的微调：该题独占整行（横线在整行内均分），常见于「末题长横线」。
+   * 仅在填空题块、块排版为 flow 时生效。
+   */
+  fullRow?: boolean;
 };
 
 export type ScoreGridConfig = {
@@ -153,6 +163,15 @@ export type SubjectiveBlock = {
    * 缺省 / 非法值一律按 1 处理，保证老卡片行为不变。
    */
   columns?: number;
+  /**
+   * 填空题块排版：
+   * - "flow"（默认）：小题与小题在同一行接排，放不下才换行，行高按内容压紧，仿标准答题卡；
+   * - "grid"：每题占一格（旧行为），一题一行，留白多。
+   * 仅对填空题块生效。
+   */
+  fillBlankLayout?: "flow" | "grid";
+  /** 填空题块 flow 排版的题行间距（mm），缺省 2.4，范围 0~12。 */
+  fillBlankRowGapMm?: number;
   questions: SubjectiveQuestion[];
 };
 

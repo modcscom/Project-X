@@ -1292,6 +1292,14 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE subjective_blocks ADD COLUMN layout_columns INT NOT NULL DEFAULT 1",
   ] });
 
+  // v73: 填空题块「流式接排」+ 小题手动微调（与 SQLite v73 对齐）。
+  mariadbMigrations.push({ version: 73, name: "fill-blank-flow-layout", sqls: [
+    "ALTER TABLE subjective_blocks ADD COLUMN fill_blank_layout VARCHAR(16) NULL",
+    "ALTER TABLE subjective_blocks ADD COLUMN fill_blank_row_gap DOUBLE NULL",
+    "ALTER TABLE subjective_questions ADD COLUMN break_before TINYINT NOT NULL DEFAULT 0",
+    "ALTER TABLE subjective_questions ADD COLUMN full_row TINYINT NOT NULL DEFAULT 0",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

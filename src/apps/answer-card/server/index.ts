@@ -283,6 +283,12 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
           ...block,
           // 每行小题数：只允许 1/2/3，越界或脏数据一律落回 1（等于旧行为）。
           columns: normalizeBlockColumns((block as any).columns),
+          // 填空块排版：只认 "grid"，其余（含缺省）按 flow 处理；行间距夹到 0~12mm。
+          fillBlankLayout: (block as any).fillBlankLayout === "grid" ? "grid" : undefined,
+          fillBlankRowGapMm: (() => {
+            const raw = Number((block as any).fillBlankRowGapMm);
+            return Number.isFinite(raw) ? Math.max(0, Math.min(12, raw)) : undefined;
+          })(),
           questions: (block as any).questions.map((q: any) => {
             const normalized = {
               ...q,
@@ -292,6 +298,9 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
               annotation: typeof q.annotation === "string"
                 ? q.annotation.slice(0, MAX_ANNOTATION_CHARS)
                 : undefined,
+              // 填空流式接排的手动微调（仅填空题块生效），只接受布尔真值。
+              breakBefore: q.breakBefore === true ? true : undefined,
+              fullRow: q.fullRow === true ? true : undefined,
             };
             // 作文格参数上限校验，防止 targetChars/rows/columns 过大导致布局与 PDF 生成 DoS。
             if (q.essayGrid) {

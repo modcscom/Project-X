@@ -212,17 +212,22 @@ export class CardRepository {
 
   private async insertSubjectiveBlock(block: any, cardId: string, sortOrder: number, tx: DbAdapter): Promise<void> {
     const columns = Math.max(1, Math.min(3, Number(block.columns ?? 1) || 1));
+    // 填空题块排版（flow/grid）与行间距：缺省即 flow + 默认间距，落库为 NULL 表示「按默认」。
+    const fillBlankLayout = block.fillBlankLayout === "grid" ? "grid" : "flow";
+    const fillBlankRowGap = Number.isFinite(Number(block.fillBlankRowGapMm))
+      ? Math.max(0, Math.min(12, Number(block.fillBlankRowGapMm)))
+      : null;
     await tx.run(
-      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns
+      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns, fill_blank_layout, fill_blank_row_gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns, fillBlankLayout, fillBlankRowGap
     );
 
     if (block.questions) {
       for (let qi = 0; qi < block.questions.length; qi++) {
         const q = block.questions[qi];
         await tx.run(
-          `INSERT INTO subjective_questions (id, block_id, number, score, style, kind, annotation, min_height_mm, line_grid_enabled, line_spacing_mm, blanks_count, blanks_width_mm, blanks_height_mm, blanks_label_style, blanks_items_json, line_grid_json, essay_grid_json, score_grid_json, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO subjective_questions (id, block_id, number, score, style, kind, annotation, min_height_mm, line_grid_enabled, line_spacing_mm, blanks_count, blanks_width_mm, blanks_height_mm, blanks_label_style, blanks_items_json, line_grid_json, essay_grid_json, score_grid_json, break_before, full_row, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           q.id, block.id, q.number, q.score, q.style ?? "manual_score_grid", q.kind ?? "plain_box",
           q.annotation || null, q.minHeightMm ?? 68, q.lineGrid?.enabled ? 1 : 0, q.lineGrid?.lineSpacingMm ?? 8,
           q.blanks?.count ?? null, q.blanks?.widthMm ?? null, q.blanks?.heightMm ?? null, q.blanks?.labelStyle ?? null,
@@ -230,6 +235,8 @@ export class CardRepository {
           q.lineGrid ? JSON.stringify(q.lineGrid) : null,
           q.essayGrid ? JSON.stringify(q.essayGrid) : null,
           q.scoreGrid ? JSON.stringify(q.scoreGrid) : null,
+          q.breakBefore ? 1 : 0,
+          q.fullRow ? 1 : 0,
           qi
         );
 
@@ -321,6 +328,8 @@ export class CardRepository {
           id: q.id, number: q.number, score: q.score, style: q.style, kind: q.kind,
           annotation: q.annotation ?? undefined, minHeightMm: q.min_height_mm, lineGrid, essayGrid, scoreGrid,
           blanks: q.blanks_count ? { count: q.blanks_count, widthMm: q.blanks_width_mm, heightMm: q.blanks_height_mm, labelStyle: q.blanks_label_style ?? undefined, items: q.blanks_items_json ? JSON.parse(q.blanks_items_json) : undefined } : undefined,
+          breakBefore: q.break_before === 1 ? true : undefined,
+          fullRow: q.full_row === 1 ? true : undefined,
           images: images.map((img: any) => ({ assetId: img.asset_id, originalName: img.original_name, widthMm: img.width_mm, heightMm: img.height_mm, align: img.align }))
         };
       }));
@@ -330,6 +339,10 @@ export class CardRepository {
           id: b.id, type: "subjective", blockKind: b.block_kind ?? (String(b.title ?? "").includes("填空") ? "fill_blank" : "answer"),
           title: b.title, titleLocked: b.title_locked === 1,
           columns: Number(b.layout_columns ?? 1) > 1 ? Number(b.layout_columns) : undefined,
+          fillBlankLayout: b.fill_blank_layout === "grid" ? "grid" : undefined,
+          fillBlankRowGapMm: b.fill_blank_row_gap === null || b.fill_blank_row_gap === undefined
+            ? undefined
+            : Number(b.fill_blank_row_gap),
           questions: questionsWithImages
         } as any
       });

@@ -647,6 +647,15 @@ const BLANK_ANNOTATION_GAP_Y = 1.5;
 /** 解答题块多列排版（block.columns）的列间距（mm） */
 const SUBJECTIVE_COLUMN_GAP = 4;
 const BLANK_IMAGE_GAP_Y = 2;
+/** 填空题「流式接排」：同一行内题与题之间的水平间隔（mm） */
+const BLANK_FLOW_ITEM_GAP_X = 6;
+/** 填空题「流式接排」：默认行间距（mm），块上可调 */
+const BLANK_FLOW_ROW_GAP_Y = 2.4;
+const BLANK_FLOW_ROW_GAP_MAX = 12;
+/** 流式接排时整行联合压缩的比例下限：低于它才把小题推到下一行 */
+const BLANK_FLOW_MIN_SCALE = 0.7;
+/** 流式接排时单元格底部留白（比网格模式更紧，压掉原来每题一行的大空白） */
+const BLANK_FLOW_CELL_PADDING_Y = 2;
 const ESSAY_DEFAULT_CELL_MM = 7;
 const ESSAY_DEFAULT_LINE_COLOR = "#222";
 const ESSAY_DEFAULT_LINE_WIDTH = 0.15;
@@ -736,7 +745,7 @@ function blankColumnLineWidths(question: SubjectiveQuestion, columnW: number, la
   const labelWidth = labelSlotWidth * blankCount;
   const annoWidth = specs.reduce((sum, spec) => sum + blankAnnotationWidth(spec.rightAnnotation), 0);
   const available =
-    columnW - BLANK_NUMBER_WIDTH - labelWidth - annoWidth - BLANK_INNER_GAP_X * Math.max(0, blankCount - 1) - 2;
+    columnW - BLANK_NUMBER_WIDTH - labelWidth - annoWidth - BLANK_INNER_GAP_X * blankCount - 2;
   const totalRequested = specs.reduce((sum, spec) => sum + Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm), 0);
   const scale = totalRequested > 0 ? Math.min(1, Math.max(0, available) / totalRequested) : 1;
   return specs.map((spec) => Math.max(BLANK_MIN_LINE_WIDTH, round(spec.widthMm * scale)));
@@ -752,7 +761,7 @@ function blankQuestionFitsColumn(question: SubjectiveQuestion, columnW: number, 
     0
   );
   const needed =
-    BLANK_NUMBER_WIDTH + labelWidth + annoWidth + minLineWidth + BLANK_INNER_GAP_X * Math.max(0, blankCount - 1) + 2;
+    BLANK_NUMBER_WIDTH + labelWidth + annoWidth + minLineWidth + BLANK_INNER_GAP_X * blankCount + 2;
   return needed <= columnW;
 }
 
@@ -779,6 +788,155 @@ function blankBlockColumnCount(questions: SubjectiveQuestion[]): number {
   }
 
   return 1;
+}
+
+/** 填空题块排版模式：flow = 题与题接排（默认，仿标准答题卡）；grid = 每题一格（旧行为，保留兼容）。 */
+function fillBlankLayoutMode(block?: SubjectiveBlock): "flow" | "grid" {
+  return block?.fillBlankLayout === "grid" ? "grid" : "flow";
+}
+
+/** 填空题流式接排的行间距（mm），块上可调，越界夹到 0~12。 */
+function fillBlankRowGap(block?: SubjectiveBlock): number {
+  const raw = Number(block?.fillBlankRowGapMm);
+  if (!Number.isFinite(raw)) return BLANK_FLOW_ROW_GAP_Y;
+  return Math.max(0, Math.min(BLANK_FLOW_ROW_GAP_MAX, raw));
+}
+
+/** 该小题按自身设定宽度排下所需的宽度（题号 + 各空标签/横线/批注 + 每空后间距）。 */
+function blankQuestionIdealWidth(question: SubjectiveQuestion, labelSlotWidth: number): number {
+  const specs = blankLineSpecs(question);
+  if (specs.length === 0) return BLANK_NUMBER_WIDTH + 2;
+  const items = specs.reduce(
+    (sum, spec) =>
+      sum + labelSlotWidth + Math.max(8, spec.widthMm) + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
+    0
+  );
+  return BLANK_NUMBER_WIDTH + items + 3;
+}
+
+/** 该小题压到最小线宽后仍能排下的宽度；剩余宽度小于它就换行，避免横线被压成一点。 */
+function blankQuestionNeededWidth(question: SubjectiveQuestion, labelSlotWidth: number): number {
+  const specs = blankLineSpecs(question);
+  if (specs.length === 0) return BLANK_NUMBER_WIDTH + 2;
+  const items = specs.reduce(
+    (sum, spec) =>
+      sum +
+      labelSlotWidth +
+      Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm * BLANK_MAX_SHRINK_RATIO) +
+      blankAnnotationWidth(spec.rightAnnotation) +
+      BLANK_INNER_GAP_X,
+    0
+  );
+  return BLANK_NUMBER_WIDTH + items + 3;
+}
+
+type BlankFlowItem = { question: SubjectiveQuestion; width: number; stretch?: boolean };
+type BlankFlowRow = { items: BlankFlowItem[]; height: number; gapAfter: number };
+
+/** 小题宽度的两段式拆分：fixed 段（题号/标签/批注/间距）不缩，line 段（横线）按比例缩。 */
+function blankQuestionWidthParts(question: SubjectiveQuestion, labelSlotWidth: number): { fixed: number; line: number } {
+  const specs = blankLineSpecs(question);
+  const fixed =
+    BLANK_NUMBER_WIDTH +
+    specs.reduce(
+      (sum, spec) => sum + labelSlotWidth + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
+      0
+    );
+  const line = specs.reduce((sum, spec) => sum + Math.max(8, spec.widthMm), 0);
+  return { fixed, line };
+}
+
+/**
+ * 把填空题块内的小题切成「行」。
+ * flow：逐题贪心接排，放不下才换行；一题不跨行——保证每题仍是可独立切分的矩形；
+ * grid：按 blankBlockColumnCount 决定列数，每题一格（旧行为）。
+ * 高度估算与正式排版共用本函数，避免两者算出不同的行数。
+ */
+function blankFlowRows(
+  questions: SubjectiveQuestion[],
+  usableWidth: number,
+  labelSlotWidth: number,
+  block?: SubjectiveBlock
+): BlankFlowRow[] {
+  if (fillBlankLayoutMode(block) === "grid") {
+    const columns = blankBlockColumnCount(questions);
+    const columnW = (usableWidth - BLANK_ITEM_GAP_X * (columns - 1)) / columns;
+    const heights = blankRowHeights(questions, columns, columnW, labelSlotWidth);
+    const rows: BlankFlowRow[] = [];
+    for (let start = 0; start < questions.length; start += columns) {
+      rows.push({
+        items: questions.slice(start, start + columns).map((question) => ({ question, width: columnW })),
+        height: heights[start / columns] ?? 0,
+        gapAfter: 0,
+      });
+    }
+    return rows;
+  }
+
+  const rowGap = fillBlankRowGap(block);
+  const rows: BlankFlowRow[] = [];
+  let current: BlankFlowItem[] = [];
+  let used = 0;
+  const flush = () => {
+    if (current.length === 0) return;
+    // 行内统一缩放：整行按设定宽度放不下时，只压横线（fixed 段含题号/标签不动），
+    // 同一行的小题一起铺满整行；独占整行的题则反向拉伸横线，像标准卡末题那样排长线。
+    const parts = current.map((item) => blankQuestionWidthParts(item.question, labelSlotWidth));
+    const gaps = BLANK_FLOW_ITEM_GAP_X * (current.length - 1);
+    const fixedSum = parts.reduce((sum, part) => sum + part.fixed, 0);
+    const lineSum = parts.reduce((sum, part) => sum + part.line, 0);
+    const available = usableWidth - 1.5;
+    const need = fixedSum + lineSum + gaps;
+    const canStretch = current.length === 1 && current[0].stretch === true && lineSum > 0;
+    if (lineSum > 0 && (need > available || canStretch)) {
+      const rawScale = (available - fixedSum - gaps) / lineSum;
+      const scale = canStretch
+        ? Math.max(0.55, Math.min(1.8, rawScale))
+        : Math.max(0.55, Math.min(1, rawScale));
+      current = current.map((item, index) => ({
+        ...item,
+        width: Math.min(usableWidth, parts[index].fixed + parts[index].line * scale),
+      }));
+    }
+    const height = Math.max(
+      ...current.map((item) => fillBlankCellHeight(item.question, item.width, labelSlotWidth, true))
+    );
+    rows.push({ items: current, height, gapAfter: rowGap });
+    current = [];
+    used = 0;
+  };
+
+  for (const question of questions) {
+    const ideal = Math.min(usableWidth, blankQuestionIdealWidth(question, labelSlotWidth));
+    const needed = Math.min(usableWidth, blankQuestionNeededWidth(question, labelSlotWidth));
+    const forceOwnRow = question.fullRow === true || ideal >= usableWidth - 0.01;
+    if (question.breakBefore === true) flush();
+    if (forceOwnRow) {
+      flush();
+      current = [{ question, width: usableWidth, stretch: true }];
+      flush();
+      continue;
+    }
+    if (current.length > 0) {
+      // 能否与本行共存：按「整行联合压缩」判断，压缩比跌破下限才换行。
+      // 逐题 needed 相加会过于保守，导致明明能压进同一行的题被推到下一行。
+      const parts = current
+        .map((item) => blankQuestionWidthParts(item.question, labelSlotWidth))
+        .concat([blankQuestionWidthParts(question, labelSlotWidth)]);
+      const fixedSum = parts.reduce((sum, part) => sum + part.fixed, 0);
+      const lineSum = parts.reduce((sum, part) => sum + part.line, 0);
+      const gaps = BLANK_FLOW_ITEM_GAP_X * current.length;
+      const scale = lineSum > 0 ? (usableWidth - 1.5 - fixedSum - gaps) / lineSum : 0;
+      if (scale < BLANK_FLOW_MIN_SCALE) flush();
+    }
+    const gap = current.length > 0 ? BLANK_FLOW_ITEM_GAP_X : 0;
+    const remaining = usableWidth - used - gap;
+    const width = Math.max(needed, Math.min(ideal, remaining));
+    current.push({ question, width });
+    used += gap + width;
+  }
+  flush();
+  return rows;
 }
 
 function blankScoreQuestion(questions: SubjectiveQuestion[]): SubjectiveQuestion | undefined {
@@ -898,9 +1056,15 @@ function layoutFillBlankCell(
   return { annotationLines, blanks, blankLabels, blankRightAnnotations, images, bottom };
 }
 
-function fillBlankCellHeight(question: SubjectiveQuestion, columnW: number, labelSlotWidth: number): number {
+function fillBlankCellHeight(
+  question: SubjectiveQuestion,
+  columnW: number,
+  labelSlotWidth: number,
+  tight = false
+): number {
   const cell = layoutFillBlankCell(question, rect(0, 0, columnW, 0), labelSlotWidth);
-  return Math.max(BLANK_ITEM_ROW_HEIGHT, cell.bottom + 5);
+  const padding = tight ? BLANK_FLOW_CELL_PADDING_Y : 5;
+  return Math.max(tight ? 0 : BLANK_ITEM_ROW_HEIGHT, cell.bottom + padding);
 }
 
 function blankRowHeights(questions: SubjectiveQuestion[], columns: number, columnW: number, labelSlotWidth: number): number[] {
@@ -1000,17 +1164,23 @@ function answerAnnotationHeight(question: SubjectiveQuestion, columnWidth = BODY
   return lines.length * BLANK_ANNOTATION_LINE_HEIGHT + BLANK_ANNOTATION_GAP_Y;
 }
 
-function blankSubjectiveSegmentHeight(questions: SubjectiveQuestion[], blockTitle: string, includeScoreHeader = true): number {
+function blankSubjectiveSegmentHeight(
+  questions: SubjectiveQuestion[],
+  blockTitle: string,
+  includeScoreHeader = true,
+  block?: SubjectiveBlock
+): number {
   const titleH = blockTitle ? titleHeight() : 0;
   const scoreHeader = includeScoreHeader && blankScoreQuestion(questions)
     ? (activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : V1_BLANK_SCORE_HEADER_HEIGHT)
     : 0;
-  const columns = blankBlockColumnCount(questions);
   const usableW = BODY_WIDTH - BLANK_BLOCK_INSET_X * 2;
-  const columnW = (usableW - BLANK_ITEM_GAP_X * (columns - 1)) / columns;
   const labelSlotWidth = Math.max(0, ...questions.map(maxBlankLabelWidth));
-  const rowHeights = blankRowHeights(questions, columns, columnW, labelSlotWidth);
-  const contentH = rowHeights.reduce((sum, height) => sum + height, 0);
+  const rows = blankFlowRows(questions, usableW, labelSlotWidth, block);
+  const contentH = rows.reduce(
+    (sum, row, index) => sum + row.height + (index < rows.length - 1 ? row.gapAfter : 0),
+    0
+  );
   return titleH + scoreHeader + BLANK_BLOCK_INSET_Y * 2 + contentH;
 }
 
@@ -1179,19 +1349,17 @@ function addBlankSubjectiveSegment(
   includeScoreHeader: boolean,
   y: number
 ): number {
-  const height = blankSubjectiveSegmentHeight(questions, blockTitle, includeScoreHeader);
+  const height = blankSubjectiveSegmentHeight(questions, blockTitle, includeScoreHeader, block);
   const titleH = blockTitle ? titleHeight() : 0;
   const blockRect = rect(MARGIN_X, y, BODY_WIDTH, height);
   const frameRect = rect(MARGIN_X, y + titleH, BODY_WIDTH, height - titleH);
   const renderQuestions: Extract<PageRenderBlock, { type: "subjective" }>["questions"] = [];
-  const columns = blankBlockColumnCount(questions);
   const itemAreaW = frameRect.width - BLANK_BLOCK_INSET_X * 2;
-  const columnW = (itemAreaW - BLANK_ITEM_GAP_X * (columns - 1)) / columns;
   const scoreQuestion = includeScoreHeader ? blankScoreQuestion(questions) : undefined;
   const scoreCellsByQuestionId = new Map<string, Array<{ score: number | null; rect: Rect }>>();
   const scoreHeader = scoreQuestion ? (activeLayoutVersion >= 2 ? V2_SCORE_HEADER_HEIGHT : V1_BLANK_SCORE_HEADER_HEIGHT) : 0;
   const blankLabelSlotWidth = Math.max(0, ...questions.map(maxBlankLabelWidth));
-  const rowHeights = blankRowHeights(questions, columns, columnW, blankLabelSlotWidth);
+  const rows = blankFlowRows(questions, itemAreaW, blankLabelSlotWidth, block);
 
   if (scoreQuestion && scoreQuestion.scoreGrid?.enabled !== false) {
     scoreCellsByQuestionId.set(
@@ -1200,56 +1368,58 @@ function addBlankSubjectiveSegment(
     );
   }
 
-  for (let index = 0; index < questions.length; index += 1) {
-    const question = questions[index];
-    const col = index % columns;
-    const row = Math.floor(index / columns);
-    const itemX = frameRect.x + BLANK_BLOCK_INSET_X + col * (columnW + BLANK_ITEM_GAP_X);
-    const itemY =
-      frameRect.y + scoreHeader + BLANK_BLOCK_INSET_Y + rowHeights.slice(0, row).reduce((sum, h) => sum + h, 0);
-    const cellRect = rect(itemX, itemY, columnW, rowHeights[row]);
-    const cell = layoutFillBlankCell(question, cellRect, blankLabelSlotWidth, (image) => {
+  let rowY = frameRect.y + scoreHeader + BLANK_BLOCK_INSET_Y;
+  rows.forEach((row) => {
+    let itemX = frameRect.x + BLANK_BLOCK_INSET_X;
+    row.items.forEach((item) => {
+      const question = item.question;
+      const cellRect = rect(itemX, rowY, item.width, row.height);
+      const cell = layoutFillBlankCell(question, cellRect, blankLabelSlotWidth, (image) => {
+        page.elements.push({
+          id: `p${page.pageNumber}_image_${block.id}_${question.id}_${image.assetId}`,
+          type: "image_area",
+          blockId: block.id,
+          questionId: question.id,
+          assetId: image.assetId,
+          rect: image.rect
+        });
+      });
+
       page.elements.push({
-        id: `p${page.pageNumber}_image_${block.id}_${question.id}_${image.assetId}`,
-        type: "image_area",
+        id: `p${page.pageNumber}_subj_${block.id}_${question.id}`,
+        type: "subjective_box",
         blockId: block.id,
         questionId: question.id,
-        assetId: image.assetId,
-        rect: image.rect
+        questionNumber: question.number,
+        rect: cellRect
       });
-    });
 
-    page.elements.push({
-      id: `p${page.pageNumber}_subj_${block.id}_${question.id}`,
-      type: "subjective_box",
-      blockId: block.id,
-      questionId: question.id,
-      questionNumber: question.number,
-      rect: cellRect
-    });
+      renderQuestions.push({
+        blockId: block.id,
+        questionId: question.id,
+        questionNumber: question.number,
+        score: question.score,
+        style: question.id === scoreQuestion?.id ? "manual_score_grid" : "plain_subjective",
+        kind: question.kind,
+        rect: cellRect,
+        contentRect: cellRect,
+        scoreCells: scoreCellsByQuestionId.get(question.id) ?? [],
+        lineYs: [],
+        lineGrid: question.lineGrid,
+        scoreGrid: question.scoreGrid,
+        blanks: cell.blanks,
+        blankLabels: cell.blankLabels,
+        blankRightAnnotations: cell.blankRightAnnotations,
+        annotationLines: cell.annotationLines,
+        blankLabelStyle: question.blanks?.labelStyle,
+        blankLabelSlotWidth,
+        images: cell.images
+      });
 
-    renderQuestions.push({
-      blockId: block.id,
-      questionId: question.id,
-      questionNumber: question.number,
-      score: question.score,
-      style: question.id === scoreQuestion?.id ? "manual_score_grid" : "plain_subjective",
-      kind: question.kind,
-      rect: cellRect,
-      contentRect: cellRect,
-      scoreCells: scoreCellsByQuestionId.get(question.id) ?? [],
-      lineYs: [],
-      lineGrid: question.lineGrid,
-      scoreGrid: question.scoreGrid,
-      blanks: cell.blanks,
-      blankLabels: cell.blankLabels,
-      blankRightAnnotations: cell.blankRightAnnotations,
-      annotationLines: cell.annotationLines,
-      blankLabelStyle: question.blanks?.labelStyle,
-      blankLabelSlotWidth,
-      images: cell.images
+      itemX += item.width + BLANK_FLOW_ITEM_GAP_X;
     });
-  }
+    rowY += row.height + row.gapAfter;
+  });
 
   page.blocks.push({
     type: "subjective",
@@ -1509,7 +1679,7 @@ function layoutSubjectiveBlock(
 
     while (remaining.length > 0) {
       const title = firstSegment ? block.title : `${block.title}（续）`;
-      const firstHeight = blankSubjectiveSegmentHeight([remaining[0]], title, firstSegment);
+      const firstHeight = blankSubjectiveSegmentHeight([remaining[0]], title, firstSegment, block);
 
       ensureSpace(firstHeight);
       if (firstHeight > availableHeight(getY()) && getPage().blocks.length > 0) {
@@ -1520,7 +1690,7 @@ function layoutSubjectiveBlock(
       let height = firstHeight;
       for (let index = 1; index <= remaining.length; index += 1) {
         const nextQuestions = remaining.slice(0, index);
-        const nextHeight = blankSubjectiveSegmentHeight(nextQuestions, title, firstSegment);
+        const nextHeight = blankSubjectiveSegmentHeight(nextQuestions, title, firstSegment, block);
         if (index > 1 && nextHeight > availableHeight(getY())) break;
         count = index;
         height = nextHeight;
