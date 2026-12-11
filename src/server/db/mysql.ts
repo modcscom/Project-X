@@ -1304,6 +1304,10 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE subjective_questions ADD COLUMN choice_json TEXT NULL",
   ] });
 
+  mariadbMigrations.push({ version: 75, name: "subjective-block-frame-all", sqls: [
+    "ALTER TABLE subjective_blocks ADD COLUMN frame_all TINYINT NOT NULL DEFAULT 0",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

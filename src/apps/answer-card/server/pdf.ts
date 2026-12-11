@@ -302,7 +302,14 @@ function drawSubjectiveBlock(
   if (block.frameRect) {
     drawRect(doc, block.frameRect, { stroke: "#222", lineWidth: 0.25 });
   }
-  block.questions.forEach((question) => drawSubjectiveQuestion(doc, card, question, block.frameRect));
+  // 整块外框的块内分隔线（小题之间一条细横线）
+  for (const dividerY of block.dividers ?? []) {
+    doc.lineWidth(pt(0.2));
+    doc.moveTo(pt(block.frameRect?.x ?? block.rect.x), pt(dividerY))
+      .lineTo(pt((block.frameRect?.x ?? block.rect.x) + (block.frameRect?.width ?? block.rect.width)), pt(dividerY))
+      .stroke("#222");
+  }
+  block.questions.forEach((question) => drawSubjectiveQuestion(doc, card, question, block.frameRect, block.frameKind));
 }
 
 function drawEssayGrid(
@@ -369,16 +376,24 @@ function drawEssayGrid(
   });
 }
 
-function drawSubjectiveQuestion(doc: PDFKit.PDFDocument, card: AnswerCard, question: SubjectiveRenderItem, frameRect?: Rect) {
+function drawSubjectiveQuestion(
+  doc: PDFKit.PDFDocument,
+  card: AnswerCard,
+  question: SubjectiveRenderItem,
+  frameRect?: Rect,
+  frameKind?: "fill_blank" | "answer"
+) {
   const isV2 = card.layoutVersion >= 2;
-  // 填空「块」（有整块外框）里的小题不单独画框，只画题号；
-  // 但解答题块里的填空型小题要像其他小题一样有独立外框和带分题号。
-  const insideBlankFrame = question.kind === "blank" && !!frameRect;
-  if (!insideBlankFrame) {
+  // 有块级外框（填空题块 / 开了「整块外框」的解答题块）时，小题不再各画一个框；
+  // 题号样式：填空题块内只写数字，其余写「17.（6分）」。
+  const insideBlockFrame = !!frameRect;
+  if (!insideBlockFrame) {
     drawRect(doc, question.rect, { stroke: "#222", lineWidth: 0.25 });
-    drawText(doc, `${question.questionNumber}.（${question.score}分）`, question.rect.x + 2, isV2 ? question.rect.y + 1.2 : question.contentRect.y + 2, 8);
-  } else {
+  }
+  if (frameKind === "fill_blank" && question.kind === "blank") {
     drawText(doc, String(question.questionNumber), question.contentRect.x + 3, question.contentRect.y + 3.2, 8);
+  } else {
+    drawText(doc, `${question.questionNumber}.（${question.score}分）`, question.rect.x + 2, isV2 ? question.rect.y + 1.2 : question.contentRect.y + 2, 8);
   }
 
   if (shouldRenderScoreGrid(question, isV2)) {

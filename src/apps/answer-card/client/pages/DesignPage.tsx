@@ -610,6 +610,29 @@ function BasicInfoPanel({
             }
           />
         </Field>
+        <div className="flex flex-col gap-1.5">
+          <div className="text-xs font-medium text-secondary-foreground">学生信息栏（自上而下）</div>
+          {([
+            ["showSchool", "学校", false],
+            ["showName", "姓名", true],
+            ["showClass", "班级", true],
+            ["showExamNumber", "考号", false],
+            ["showSeat", "座位号", false],
+            ["showStudentNumber", "学号填涂区", true]
+          ] as const).map(([key, label, defaultValue]) => (
+            <label key={key} className="flex items-center gap-2 text-xs text-secondary-foreground">
+              <input
+                type="checkbox"
+                checked={((card.studentInfo as Record<string, unknown>)[key] as boolean | undefined) ?? defaultValue}
+                onChange={(e) =>
+                  updateCard((d) => void ((d.studentInfo as Record<string, unknown>)[key] = e.target.checked))
+                }
+              />
+              {label}
+            </label>
+          ))}
+          <p className="text-[11px] text-muted-foreground">勾选后按「学校 / 姓名 / 班级 / 考号 / 座位号」的顺序排，未勾的不占行。</p>
+        </div>
         <Field label="答题卡面">
           <Select
             value={card.sided ?? "double"}

@@ -71,7 +71,8 @@ function answerBlankItems(question: SubjectiveQuestion): BlankItem[] {
       label: item.label ?? "",
       widthMm: item.widthMm || fallbackWidth,
       heightMm: item.heightMm || fallbackHeight,
-      rightAnnotation: item.rightAnnotation
+      rightAnnotation: item.rightAnnotation,
+      breakBefore: item.breakBefore
     }));
   }
   const count = Math.max(1, question.blanks?.count ?? 4);

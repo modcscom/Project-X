@@ -218,8 +218,8 @@ export class CardRepository {
       ? Math.max(0, Math.min(12, Number(block.fillBlankRowGapMm)))
       : null;
     await tx.run(
-      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns, fill_blank_layout, fill_blank_row_gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns, fillBlankLayout, fillBlankRowGap
+      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns, frame_all, fill_blank_layout, fill_blank_row_gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns, block.frameAll ? 1 : 0, fillBlankLayout, fillBlankRowGap
     );
 
     if (block.questions) {
@@ -344,6 +344,7 @@ export class CardRepository {
           id: b.id, type: "subjective", blockKind: b.block_kind ?? (String(b.title ?? "").includes("填空") ? "fill_blank" : "answer"),
           title: b.title, titleLocked: b.title_locked === 1,
           columns: Number(b.layout_columns ?? 1) > 1 ? Number(b.layout_columns) : undefined,
+          frameAll: b.frame_all === 1 ? true : undefined,
           fillBlankLayout: b.fill_blank_layout === "grid" ? "grid" : undefined,
           fillBlankRowGapMm: b.fill_blank_row_gap === null || b.fill_blank_row_gap === undefined
             ? undefined

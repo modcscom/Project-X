@@ -187,12 +187,14 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   // 学号填涂区开关：默认（未定义或 true）显示；关闭后不生成涂写格，
   // 识别器对空 student_digits 返回 not_present 且不判失败（answer_recognition.cpp）
   const showStudentNumber = info.showStudentNumber !== false;
-  // 手写字段行：姓名/班级默认显示（!== false），座位号/考号仅在显式开启时显示
+  // 手写字段行：学校/姓名/班级/考号/座位号，按此顺序自上而下。
+  // 学校默认关闭，开启后排在姓名之上；考号紧跟在班级下面。
   const textFields = [
+    { label: "学校", flag: info.showSchool === true },
     { label: "姓名", flag: info.showName !== false },
     { label: "班级", flag: info.showClass !== false },
-    { label: "座位号", flag: info.showSeat === true },
-    { label: "考号", flag: info.showExamNumber === true }
+    { label: "考号", flag: info.showExamNumber === true },
+    { label: "座位号", flag: info.showSeat === true }
   ];
   const enabledFields = textFields.filter((field) => field.flag);
 
@@ -1129,14 +1131,14 @@ function answerBlankLabelWidth(spec: BlankLineSpec): number {
   return spec.label ? spec.label.length * 1.8 + 0.8 : 0;
 }
 
-function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect): PlacedBlankLine[] {
+function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect, topOffset = 13): PlacedBlankLine[] {
   const specs = blankLineSpecs(question);
   const gapX = 4;
   const gapY = 4;
   const leftInset = 5;
   const usableWidth = contentRect.width - leftInset - 5;
   let x = contentRect.x + leftInset;
-  let y = contentRect.y + 13;
+  let y = contentRect.y + topOffset;
   let rowHeight = 0;
   const placed: PlacedBlankLine[] = [];
 
@@ -1162,12 +1164,23 @@ function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect)
   return placed;
 }
 
+/**
+ * 题内第一行空相对「题目矩形顶部」的偏移（不是相对 contentRect）。
+ * 有得分格时先让 14mm 给格子，再空 4mm 起排；没有格子时题号占 8mm。
+ */
+function answerBlankTopOffset(question: SubjectiveQuestion): number {
+  if (activeLayoutVersion < 2) return 12;
+  const hasHeader =
+    question.style === "manual_score_grid" && question.scoreGrid?.enabled !== false && question.score > 0;
+  return hasHeader ? 18 : 8;
+}
+
 function answerBlankLinesHeight(question: SubjectiveQuestion): number {
   const contentRect = rect(0, 0, BODY_WIDTH, 1);
-  const placed = layoutAnswerBlankLines(question, contentRect);
+  const placed = layoutAnswerBlankLines(question, contentRect, answerBlankTopOffset(question));
   if (placed.length === 0) return 0;
   const bottom = Math.max(...placed.map((item) => item.rect.y + item.rect.height));
-  return bottom + 8;
+  return bottom + 3;
 }
 
 /** 选择题小题：选项字母（默认 A/B/C/D），块内可按列排布，一行放几个由 choice.columns 决定。 */
@@ -1226,9 +1239,9 @@ function subjectiveQuestionHeight(question: SubjectiveQuestion, columnWidth = BO
   const imageHeight = (question.images ?? []).reduce((sum, image) => sum + image.heightMm + 3, 0);
   const annotationHeight = answerAnnotationHeight(question, columnWidth);
   const fixedLinesHeight = fixedAnswerLinesHeight(question);
-  // 填空型小题的高度已由 answerBlankLinesHeight 从 contentRect.y+13 起算（含题号行），
-  // 再叠 18mm 会白出一大块；选择题的选项高度同样自带题号行。这里只留 2mm。
-  const baseInset = question.kind === "blank" || question.kind === "choice" ? 2 : 18;
+  // 填空型小题的高度由 answerBlankLinesHeight 从题目矩形顶部起算（含得分格与题号行），
+  // 不再叠 baseInset，否则会白出一大块；选择题的选项高度同样自带题号行。
+  const baseInset = question.kind === "blank" ? 0 : question.kind === "choice" ? 2 : 18;
   return Math.max(
     question.minHeightMm,
     baseInset + scoreHeader + blanksHeight + choiceHeight + imageHeight + annotationHeight,
@@ -1363,10 +1376,9 @@ function addSubjectiveQuestion(
   }
 
   if (question.kind === "blank") {
-    const answerRect = annotationOffset > 0
-      ? rect(contentRect.x, contentRect.y + annotationOffset, contentRect.width, Math.max(0, contentRect.height - annotationOffset))
-      : contentRect;
-    const placedBlanks = layoutAnswerBlankLines(question, answerRect);
+    // 用题目矩形本身（含得分格）计算，避免 contentRect 已扣过分格高度、这里再叠一次。
+    const answerRect = rect(questionRect.x, questionRect.y, questionRect.width, questionRect.height);
+    const placedBlanks = layoutAnswerBlankLines(question, answerRect, answerBlankTopOffset(question));
     blanks.push(...placedBlanks.map((item) => item.rect));
     blankLabels.push(...placedBlanks.map((item) => item.label));
     blankRightAnnotations.push(...placedBlanks.map((item) => item.rightAnnotation || ""));
@@ -1541,6 +1553,7 @@ function addBlankSubjectiveSegment(
     title: blockTitle,
     rect: blockRect,
     frameRect,
+    frameKind: "fill_blank",
     questions: renderQuestions
   });
 
@@ -1826,6 +1839,16 @@ function layoutSubjectiveBlock(
   const columns = subjectiveBlockColumns(block);
 
   if (columns <= 1) {
+    const frameAll = block.frameAll === true;
+    // 整块外框的块尽量不拆页：整块能放进一个空页时，先整体换页再排。
+    if (frameAll && block.questions.length > 0 && getPage().blocks.length > 0) {
+      const totalHeight =
+        block.questions.reduce((sum, item) => sum + subjectiveQuestionHeight(item), 0) + (block.title ? titleHeight() : 0);
+      if (totalHeight > availableHeight(getY()) && totalHeight <= availableHeight(0)) {
+        nextPanel();
+      }
+    }
+    const placed: Array<{ page: PageLayout; index: number; top: number; bottom: number }> = [];
     let firstQuestion = true;
 
     for (const question of block.questions) {
@@ -1837,9 +1860,42 @@ function layoutSubjectiveBlock(
         nextPanel();
       }
 
-      const nextY = addSubjectiveQuestion(getPage(), block, question, title, getY());
+      const page = getPage();
+      const index = page.blocks.length;
+      const top = getY() + (title ? titleHeight() : 0);
+      const nextY = addSubjectiveQuestion(page, block, question, title, getY());
+      placed.push({ page, index, top, bottom: nextY - 4 });
       setY(nextY);
       firstQuestion = false;
+    }
+
+    // 整块外框：块内小题不再各画一个框，改成整块一个外框 + 题间细线。
+    // 跨页时按页分组，每页各自成框（两页之间不能连成一个框）。
+    if (frameAll) {
+      const groups = new Map<PageLayout, typeof placed>();
+      for (const item of placed) {
+        const list = groups.get(item.page) ?? [];
+        list.push(item);
+        groups.set(item.page, list);
+      }
+      for (const [page, items] of groups) {
+        const top = items[0].top;
+        const bottom = items[items.length - 1].bottom;
+        if (bottom - top <= 4) continue;
+        const outer = rect(MARGIN_X, top, BODY_WIDTH, bottom - top);
+        const dividers: number[] = [];
+        items.forEach((item, index) => {
+          const segment = page.blocks[item.index];
+          if (!segment || segment.type !== "subjective") return;
+          segment.frameRect = outer;
+          segment.frameKind = "answer";
+          if (index < items.length - 1) dividers.push(round(item.bottom + 2));
+        });
+        const firstSegment = page.blocks[items[0].index];
+        if (dividers.length > 0 && firstSegment && firstSegment.type === "subjective") {
+          firstSegment.dividers = dividers;
+        }
+      }
     }
     return;
   }

@@ -628,6 +628,19 @@ export function SubjectiveEditor({
               </Select>
             </Field>
             <p className="text-xs text-muted-foreground">并排后每题的答题区变窄，横线与图片按列宽自动收缩，行高压齐该行最高者。</p>
+            {(!block.columns || block.columns <= 1) && (
+              <label className="flex items-center gap-2 text-xs text-secondary-foreground">
+                <input
+                  type="checkbox"
+                  checked={block.frameAll === true}
+                  onChange={(event) => onChange((draft) => {
+                    if (draft.type !== "subjective") return;
+                    draft.frameAll = event.target.checked || undefined;
+                  })}
+                />
+                整块外框（小题之间用细线分隔）
+              </label>
+            )}
           </div>
         )}
         {isFillBlankBlock && (
@@ -1541,14 +1554,14 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
       <text x={area.digitRect.x + area.digitRect.width / 2} y={area.digitRect.y + 5.2} textAnchor="middle" fontSize={2.6} fill="#1a1a1a">
         填涂号区
       </text>
-      <text x={area.infoRect.x + 5} y={area.infoRect.y + 13.5} fontSize={2.6} fill="#1a1a1a">
-        姓名：
-      </text>
-      <line x1={area.infoRect.x + 18} y1={area.infoRect.y + 14.5} x2={area.infoRect.x + area.infoRect.width - 9} y2={area.infoRect.y + 14.5} stroke="#333" strokeWidth="0.25" />
-      <text x={area.infoRect.x + 5} y={area.infoRect.y + 25.5} fontSize={2.6} fill="#1a1a1a">
-        班级：
-      </text>
-      <line x1={area.infoRect.x + 18} y1={area.infoRect.y + 26.5} x2={area.infoRect.x + area.infoRect.width - 9} y2={area.infoRect.y + 26.5} stroke="#333" strokeWidth="0.25" />
+      {area.fieldRows.map((row) => (
+        <g key={row.label}>
+          <text x={row.labelX} y={row.labelY + 3.5} fontSize={2.6} fill="#1a1a1a">
+            {row.label}
+          </text>
+          <line x1={row.lineX1} y1={row.lineY} x2={row.lineX2} y2={row.lineY} stroke="#333" strokeWidth={0.25} />
+        </g>
+      ))}
       {Array.from({ length: rowCount }).map((_, row) => (
         <line key={row} x1={area.digitRect.x} y1={area.digitRect.y + 7 + row * 4.8} x2={area.digitRect.x + area.digitRect.width} y2={area.digitRect.y + 7 + row * 4.8} stroke="#999" strokeWidth="0.15" />
       ))}
@@ -1673,6 +1686,11 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
         </text>
       )}
       {block.frameRect && <rect {...block.frameRect} fill="none" stroke="#222" strokeWidth="0.25" />}
+      {(block.dividers ?? []).map((dividerY, index) => (
+        <line key={`divider_${index}`} x1={block.frameRect?.x ?? block.rect.x} y1={dividerY}
+          x2={(block.frameRect?.x ?? block.rect.x) + (block.frameRect?.width ?? block.rect.width)} y2={dividerY}
+          stroke="#222" strokeWidth="0.2" />
+      ))}
       {block.questions.map((question) => (
         <g key={question.questionId}>
           {!block.frameRect && <rect {...question.rect} fill="none" stroke="#222" strokeWidth="0.25" />}
@@ -1723,7 +1741,7 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
               );
             })()
           )}
-          {question.kind === "blank" && block.frameRect ? (
+          {question.kind === "blank" && block.frameKind === "fill_blank" ? (
             <text x={question.contentRect.x + 3} y={question.contentRect.y + 7.2} fontSize={2.4} fill="#1a1a1a">
               {question.questionNumber}
             </text>

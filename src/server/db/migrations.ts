@@ -1453,6 +1453,11 @@ MIGRATIONS.push({ version: 74, name: "subjective-question-choice", up(db) {
   addColumnIfMissing(db, "subjective_questions", "choice_json", "TEXT");
 } });
 
+// v75：解答题/实验题块可开启「整块外框（题间细线）」，版面与中招答题卡一致。
+MIGRATIONS.push({ version: 75, name: "subjective-block-frame-all", up(db) {
+  addColumnIfMissing(db, "subjective_blocks", "frame_all", "INTEGER DEFAULT 0");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

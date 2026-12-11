@@ -242,6 +242,7 @@ function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: 
   const legacyFields = Array.isArray(info?.fields) ? info!.fields : [];
   const base = {
     studentNumberDigits: clampInt(info?.studentNumberDigits, 1, 12, DEFAULT_STUDENT_INFO.studentNumberDigits),
+    showSchool: info?.showSchool ?? false,
     showName: info?.showName ?? legacyFields.includes("姓名"),
     showClass: info?.showClass ?? legacyFields.includes("班级"),
     showSeat: info?.showSeat ?? false,
@@ -283,6 +284,7 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
           ...block,
           // 每行小题数：只允许 1/2/3，越界或脏数据一律落回 1（等于旧行为）。
           columns: normalizeBlockColumns((block as any).columns),
+          frameAll: (block as any).frameAll === true ? true : undefined,
           // 填空块排版：只认 "grid"，其余（含缺省）按 flow 处理；行间距夹到 0~12mm。
           fillBlankLayout: (block as any).fillBlankLayout === "grid" ? "grid" : undefined,
           fillBlankRowGapMm: (() => {

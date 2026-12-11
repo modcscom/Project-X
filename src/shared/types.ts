@@ -72,6 +72,8 @@ export type StudentInfoSettings = {
   /** @deprecated 旧版字段列表，新版使用显式开关 */
   fields?: StudentInfoField[];
   studentNumberDigits: number;
+  /** 学校行（排在姓名之上） */
+  showSchool?: boolean;
   showName?: boolean;
   showClass?: boolean;
   showSeat?: boolean;
@@ -175,6 +177,11 @@ export type SubjectiveBlock = {
   id: string;
   type: "subjective";
   blockKind?: SubjectiveBlockKind;
+  /**
+   * 整块一个大外框，块内小题之间用细横线分隔（洛阳中招卡那种版面）。
+   * 只在「解答题/实验题」块上生效；填空题块本来就是整块外框。
+   */
+  frameAll?: boolean;
   title: string;
   /** 用户手动改过标题：置 true 后 autoNameBlocks 不再覆盖 */
   titleLocked?: boolean;
@@ -293,6 +300,10 @@ export type PageRenderBlock =
       title: string;
       rect: Rect;
       frameRect?: Rect;
+      /** 外框性质：填空题块（整块外框 + 内部分格）还是解答题块开启了「整块外框」。 */
+      frameKind?: "fill_blank" | "answer";
+      /** 整块外框时，小题之间的分隔线 y 坐标 */
+      dividers?: number[];
       questions: SubjectiveRenderItem[];
       panelIndex?: number;
       essayStartCell?: number;
