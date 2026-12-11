@@ -579,6 +579,55 @@ export function SubjectiveEditor({
     });
   }
 
+  /** 解答题块里追加一道小题：lined = 横线作答；marker = 只排「（1）…」题号 + 整片留白（空宽 0） */
+  function addSubjectiveQuestion(kind: "lined" | "marker") {
+    onChange((draft) => {
+      if (draft.type !== "subjective") return;
+      const next = Math.max(0, ...draft.questions.map((item) => numericQuestionValue(item.number))) + 1;
+      const scoreGrid = draft.questions[draft.questions.length - 1]?.scoreGrid ?? {
+        enabled: true,
+        strokeColor: "#999",
+        strokeWidthMm: 0.15,
+        fillColor: "#fff",
+        fontSize: 2.8,
+        dividerColor: "#ccc",
+        dividerWidthMm: 0.1,
+        showLabel: true
+      };
+      const question: SubjectiveQuestion =
+        kind === "marker"
+          ? {
+              id: createBlockId("q"),
+              number: next,
+              score: 0,
+              style: "manual_score_grid",
+              kind: "blank",
+              blanks: {
+                count: 1,
+                widthMm: 0,
+                heightMm: 30,
+                labelStyle: "arabic_parentheses",
+                items: [{ label: "(1)", widthMm: 0, heightMm: 30 }]
+              },
+              scoreGrid,
+              images: [],
+              minHeightMm: 0
+            }
+          : {
+              id: createBlockId("q"),
+              number: next,
+              score: 6,
+              style: "manual_score_grid",
+              kind: "lined_answer",
+              lineGrid: { enabled: true, lineSpacingMm: 7, fixedLineCount: 3, lineColor: "#222", lineWidthMm: 0.15, insetLeftMm: 4, insetRightMm: 4 },
+              scoreGrid,
+              images: [],
+              minHeightMm: 31
+            };
+      draft.questions.push(question);
+    });
+  }
+
   function updateAnswerBlankItems(questionId: string, mutator: (items: BlankItem[]) => BlankItem[]) {
     updateQuestion(questionId, (draft) => {
       const raw = mutator(answerBlankItems(draft));
@@ -744,7 +793,8 @@ export function SubjectiveEditor({
                 <Field label="横线宽(mm)">
                   <Input
                     type="number"
-                    min={8}
+                    min={0}
+                    title="0 = 只留题号、不画横线"
                     value={question.blanks?.widthMm ?? 22}
                     onChange={(event) =>
                       updateQuestion(
@@ -1046,11 +1096,12 @@ export function SubjectiveEditor({
                     <Field label="宽(mm)">
                       <Input
                         type="number"
-                        min={8}
+                        min={0}
+                        title="0 = 只留题号、不画横线（学生自己写）；高(mm) 就是这块留白的高度"
                         value={item.widthMm}
                         onChange={(event) =>
                           updateAnswerBlankItems(question.id, (items) =>
-                            items.map((current, index) => (index === blankIndex ? { ...current, widthMm: Number(event.target.value) } : current))
+                            items.map((current, index) => (index === blankIndex ? { ...current, widthMm: Math.max(0, Number(event.target.value) || 0) } : current))
                           )
                         }
                       />
@@ -1116,9 +1167,9 @@ export function SubjectiveEditor({
                         <input
                           key={lineIndex}
                           type="number"
-                          min={8}
+                          min={0}
                           className="h-7 w-[58px] rounded-md border border-border-subtle bg-white px-1.5 text-center text-xs"
-                          title={`第 ${lineIndex + 1} 条线长度`}
+                          title={`第 ${lineIndex + 1} 条线长度（0 = 不画线）`}
                           value={item.lineWidths?.[lineIndex] ?? item.widthMm}
                           onChange={(event) => {
                             const value = Number(event.target.value);
@@ -1130,7 +1181,7 @@ export function SubjectiveEditor({
                                   { length: Math.max(1, Math.min(6, current.lines ?? 1)) },
                                   (_, slot) => current.lineWidths?.[slot] ?? current.widthMm
                                 );
-                                widths[lineIndex] = Math.max(8, Math.round(value));
+                                widths[lineIndex] = Math.max(0, Math.round(value));
                                 return { ...current, lineWidths: widths };
                               })
                             );
@@ -1388,6 +1439,21 @@ export function SubjectiveEditor({
           }>
             <Plus size={14} /> 添加填空题
           </Button>
+        )}
+        {!isFillBlankBlock && !isEssayBlock && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => addSubjectiveQuestion("lined")}>
+              <Plus size={14} /> 添加小题
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              title="只排「（1）（2）…」题号，后面整片留白给学生书写（空宽 0）"
+              onClick={() => addSubjectiveQuestion("marker")}
+            >
+              <Plus size={14} /> 添加题号（留白）
+            </Button>
+          </div>
         )}
         {isEssayBlock && (
           <div className="flex flex-col gap-2">
@@ -1844,16 +1910,20 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
           })}
           {question.blanks.map((blank, index) => {
             const blankLabel = question.blankLabels?.[index] ?? (question.kind === "blank" ? formatBlankLabel(question.blankLabelStyle, index) : `${question.questionNumber}.${index + 1}`);
+            const noLine = blank.width <= 0.5;
+            const labelMidY = noLine ? blank.y + 3.4 : blank.y + blank.height - 1.8;
             return (
               <g key={index}>
                 {blankLabel && (
-                  <text x={blank.x - 0.8} y={blank.y + blank.height - 1.8} textAnchor="end" dominantBaseline="middle" fontSize={2.4} fill="#1a1a1a">
+                  <text x={blank.x - 0.8} y={labelMidY} textAnchor="end" dominantBaseline="middle" fontSize={2.4} fill="#1a1a1a">
                     {blankLabel}
                   </text>
                 )}
-                <line x1={blank.x} y1={blank.y + blank.height} x2={blank.x + blank.width} y2={blank.y + blank.height} stroke="#333" strokeWidth="0.25" />
+                {!noLine && (
+                  <line x1={blank.x} y1={blank.y + blank.height} x2={blank.x + blank.width} y2={blank.y + blank.height} stroke="#333" strokeWidth="0.25" />
+                )}
                 {question.blankRightAnnotations?.[index] && (
-                  <text x={blank.x + blank.width + 1.2} y={blank.y + blank.height - 1.8} dominantBaseline="middle"
+                  <text x={blank.x + blank.width + 1.2} y={labelMidY} dominantBaseline="middle"
                     fontSize="3" fill="#888">
                     {question.blankRightAnnotations[index]}
                   </text>

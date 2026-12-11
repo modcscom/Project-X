@@ -460,18 +460,23 @@ function drawSubjectiveQuestion(
 
   question.blanks.forEach((blank, index) => {
     const blankLabel = question.blankLabels?.[index] ?? (question.kind === "blank" ? formatBlankLabel(question.blankLabelStyle, index) : `${question.questionNumber}.${index + 1}`);
+    // 宽度 0 = 只留题号、不画横线：题号画在该行顶部，后面整片留白给学生书写
+    const noLine = blank.width <= 0.5;
+    const labelY = noLine ? blank.y + 2.8 : blank.y + blank.height - 2.35;
     if (blankLabel) {
       const slotWidth = question.blankLabelSlotWidth ?? blankLabel.length * 1.8 + 0.8;
-      drawText(doc, blankLabel, blank.x - slotWidth - 0.8, blank.y + blank.height - 2.35, 8, {
+      drawText(doc, blankLabel, blank.x - slotWidth - 0.8, labelY, 8, {
         width: pt(slotWidth),
         align: "right"
       });
     }
-    doc.lineWidth(pt(0.25));
-    doc.moveTo(pt(blank.x), pt(blank.y + blank.height)).lineTo(pt(blank.x + blank.width), pt(blank.y + blank.height)).stroke("#333");
+    if (!noLine) {
+      doc.lineWidth(pt(0.25));
+      doc.moveTo(pt(blank.x), pt(blank.y + blank.height)).lineTo(pt(blank.x + blank.width), pt(blank.y + blank.height)).stroke("#333");
+    }
     const anno = question.blankRightAnnotations?.[index];
     if (anno) {
-      drawText(doc, anno, blank.x + blank.width + 1.2, blank.y + blank.height - 2.35, 7);
+      drawText(doc, anno, blank.x + blank.width + 1.2, noLine ? labelY : blank.y + blank.height - 2.35, 7);
     }
   });
 

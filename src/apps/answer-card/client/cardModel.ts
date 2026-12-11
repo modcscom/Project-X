@@ -69,7 +69,8 @@ function answerBlankItems(question: SubjectiveQuestion): BlankItem[] {
   if (question.blanks?.items?.length) {
     return question.blanks.items.map((item) => ({
       label: item.label ?? "",
-      widthMm: item.widthMm || fallbackWidth,
+      // 0 是合法值：只留题号、不画横线
+      widthMm: item.widthMm ?? fallbackWidth,
       heightMm: item.heightMm || fallbackHeight,
       rightAnnotation: item.rightAnnotation,
       breakBefore: item.breakBefore,

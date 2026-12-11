@@ -794,7 +794,7 @@ function blankLineSpecs(question: SubjectiveQuestion): BlankLineSpec[] {
       return Array.from({ length: lines }, (_, lineIndex) => ({
         label: lineIndex === 0 ? label : "",
         // 每条线可以单独设长度：lineWidths[线序]，缺省用 widthMm
-        widthMm: Math.max(8, item.lineWidths?.[lineIndex] ?? (item.widthMm || fallbackWidth)),
+        widthMm: Math.max(0, item.lineWidths?.[lineIndex] ?? item.widthMm ?? fallbackWidth),
         heightMm: item.heightMm || fallbackHeight,
         rightAnnotation: lineIndex === 0 ? item.rightAnnotation : undefined,
         breakBefore: lineIndex === 0 ? item.breakBefore === true : false,
@@ -852,9 +852,12 @@ function blankColumnLineWidths(
   const annoWidth = specs.reduce((sum, spec) => sum + blankAnnotationWidth(spec.rightAnnotation), 0);
   const available =
     columnW - numberSlotWidth - labelWidth - annoWidth - BLANK_INNER_GAP_X * blankCount - 2;
-  const totalRequested = specs.reduce((sum, spec) => sum + Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm), 0);
+  // 宽度 0 表示「只留题号、不画横线」，不参与缩放
+  const requested = (spec: BlankLineSpec) =>
+    spec.widthMm <= 0 ? 0 : Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm);
+  const totalRequested = specs.reduce((sum, spec) => sum + requested(spec), 0);
   const scale = totalRequested > 0 ? Math.min(1, Math.max(0, available) / totalRequested) : 1;
-  return specs.map((spec) => Math.max(BLANK_MIN_LINE_WIDTH, round(spec.widthMm * scale)));
+  return specs.map((spec) => (spec.widthMm <= 0 ? 0 : Math.max(BLANK_MIN_LINE_WIDTH, round(spec.widthMm * scale))));
 }
 
 function blankQuestionFitsColumn(
@@ -868,7 +871,7 @@ function blankQuestionFitsColumn(
   const labelWidth = labelSlotWidth * blankCount;
   const annoWidth = specs.reduce((sum, spec) => sum + blankAnnotationWidth(spec.rightAnnotation), 0);
   const minLineWidth = specs.reduce(
-    (sum, spec) => sum + Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm * BLANK_MAX_SHRINK_RATIO),
+    (sum, spec) => sum + (spec.widthMm <= 0 ? 0 : Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm * BLANK_MAX_SHRINK_RATIO)),
     0
   );
   const needed =
@@ -923,7 +926,7 @@ function blankQuestionIdealWidth(
   if (specs.length === 0) return numberSlotWidth + 2;
   const items = specs.reduce(
     (sum, spec) =>
-      sum + labelSlotWidth + Math.max(8, spec.widthMm) + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
+      sum + labelSlotWidth + Math.max(0, spec.widthMm) + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
     0
   );
   return numberSlotWidth + items + 3;
@@ -941,7 +944,7 @@ function blankQuestionNeededWidth(
     (sum, spec) =>
       sum +
       labelSlotWidth +
-      Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm * BLANK_MAX_SHRINK_RATIO) +
+      (spec.widthMm <= 0 ? 0 : Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm * BLANK_MAX_SHRINK_RATIO)) +
       blankAnnotationWidth(spec.rightAnnotation) +
       BLANK_INNER_GAP_X,
     0
@@ -965,7 +968,7 @@ function blankQuestionWidthParts(
       (sum, spec) => sum + labelSlotWidth + blankAnnotationWidth(spec.rightAnnotation) + BLANK_INNER_GAP_X,
       0
     );
-  const line = specs.reduce((sum, spec) => sum + Math.max(8, spec.widthMm), 0);
+  const line = specs.reduce((sum, spec) => sum + Math.max(0, spec.widthMm), 0);
   return { fixed, line };
 }
 
@@ -1141,7 +1144,7 @@ function layoutFillBlankCell(
   let blankY = cursorY;
   let rowHeight = 0;
   specs.forEach((spec, index) => {
-    const lineWidth = widths[index] ?? Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm);
+    const lineWidth = widths[index] ?? (spec.widthMm <= 0 ? 0 : Math.max(BLANK_MIN_LINE_WIDTH, spec.widthMm));
     const lineHeight = Math.max(4, spec.heightMm || 6);
     const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
     const itemWidth = labelSlotWidth + lineWidth + annoWidth + BLANK_INNER_GAP_X;
