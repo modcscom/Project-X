@@ -651,6 +651,9 @@ CREATE TABLE IF NOT EXISTS review_assignments (
     teacher_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     student_count        INTEGER DEFAULT 0,
     assigned_student_ids TEXT,
+    question_scope       TEXT,                   -- 块内批改范围（题号 JSON 数组，NULL=整块）
+    max_score            REAL,                   -- 该范围最高分（NULL=沿用题块配置）
+    allow_half           INTEGER,                -- 1=允许 0.5 分
     created_at           DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(exam_id, block_id, teacher_id)
 );

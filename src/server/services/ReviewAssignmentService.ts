@@ -14,8 +14,23 @@ type AssignmentRow = {
   student_count: number;
   assigned_student_ids: string | null;
   auto_assigned?: number;
+  question_scope?: string | null;
+  max_score?: number | null;
+  allow_half?: number | null;
   created_at: string;
 };
+
+function parseScope(value: string | null | undefined): number[] | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    const nums = parsed.map((v) => Number(v)).filter((v) => Number.isFinite(v));
+    return nums.length > 0 ? nums : null;
+  } catch {
+    return null;
+  }
+}
 
 function parseAssignedIds(value: string | null): number[] {
   if (!value) return [];
@@ -36,6 +51,9 @@ function toReviewAssignment(row: AssignmentRow, teacherName?: string): ReviewAss
     studentCount: row.student_count,
     assignedStudentIds: parseAssignedIds(row.assigned_student_ids),
     autoAssigned: row.auto_assigned ?? 0,
+    questionScope: parseScope(row.question_scope),
+    maxScore: row.max_score ?? null,
+    allowHalf: row.allow_half ?? null,
     createdAt: row.created_at
   };
 }
@@ -92,13 +110,24 @@ export async function getAssignmentsByTeacher(
   return rows.map((r) => toReviewAssignment(r));
 }
 
+/** 分配时可选的范围与评分规则（块内小题拆分） */
+export type AssignmentScopeOptions = {
+  /** 只批这些题号；空 = 整块 */
+  questionScope?: number[] | null;
+  /** 该范围最高分；null = 沿用题块配置 */
+  maxScore?: number | null;
+  /** 1 = 允许 0.5 分 */
+  allowHalf?: number | null;
+};
+
 /** 批量创建分配（年级组长操作） */
 export async function createAssignments(
   examId: number,
   blockId: string,
   teacherCounts: Map<number, number>,
   userId: number,
-  db: DbAdapter = getMysqlDb()
+  db: DbAdapter = getMysqlDb(),
+  options: AssignmentScopeOptions = {}
 ): Promise<ReviewAssignment[]> {
   // 获取该考试的全部学生
   const studentRows = await db.all(
@@ -118,20 +147,43 @@ export async function createAssignments(
   const seed = `${examId}_${blockId}_${Date.now()}`;
   const distribution = randomDistribute(allStudentIds, teacherCounts, seed);
 
+  // 拆分模式：给了题号范围就「追加」一条分配，不清空同块的其他范围；
+  // 整块模式保持旧行为（先清空再重排），避免历史数据叠加。
+  const scoped = Array.isArray(options.questionScope) && options.questionScope.length > 0;
+  const scopeJson = scoped ? JSON.stringify(options.questionScope) : null;
+  const maxScore = Number.isFinite(Number(options.maxScore)) && Number(options.maxScore) > 0
+    ? Number(options.maxScore)
+    : null;
+  const allowHalf = options.allowHalf === 1 || options.allowHalf === 0 ? options.allowHalf : null;
+
   const assignments: ReviewAssignment[] = [];
   await db.transaction(async (tx) => {
-    // 先删除旧分配
-    await tx.run("DELETE FROM review_assignments WHERE exam_id = ? AND block_id = ?", examId, blockId);
+    if (!scoped) {
+      await tx.run("DELETE FROM review_assignments WHERE exam_id = ? AND block_id = ?", examId, blockId);
+    } else {
+      // 拆分模式只覆盖「本次涉及教师」的旧分配，其他老师负责的其他范围原样保留
+      // （表上有 UNIQUE(exam_id, block_id, teacher_id)，同一老师同块只能一条）。
+      const teacherIds = Array.from(distribution.keys());
+      if (teacherIds.length > 0) {
+        await tx.run(
+          `DELETE FROM review_assignments WHERE exam_id = ? AND block_id = ? AND teacher_id IN (${teacherIds.map(() => "?").join(",")})`,
+          examId, blockId, ...teacherIds
+        );
+      }
+    }
 
     for (const [teacherId, studentIds] of distribution) {
       await tx.run(
-        `INSERT INTO review_assignments (exam_id, block_id, teacher_id, student_count, assigned_student_ids, auto_assigned)
-         VALUES (?, ?, ?, ?, ?, 0)`,
+        `INSERT INTO review_assignments (exam_id, block_id, teacher_id, student_count, assigned_student_ids, auto_assigned, question_scope, max_score, allow_half)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
         examId,
         blockId,
         teacherId,
         studentIds.length,
-        JSON.stringify(studentIds)
+        JSON.stringify(studentIds),
+        scopeJson,
+        maxScore,
+        allowHalf
       );
 
       assignments.push({
@@ -142,6 +194,9 @@ export async function createAssignments(
         studentCount: studentIds.length,
         assignedStudentIds: studentIds,
         autoAssigned: 0,
+        questionScope: options.questionScope ?? null,
+        maxScore,
+        allowHalf,
         createdAt: new Date().toISOString()
       });
     }

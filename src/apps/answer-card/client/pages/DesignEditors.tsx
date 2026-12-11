@@ -751,29 +751,6 @@ export function SubjectiveEditor({
             <p className="text-xs text-muted-foreground">
               自动接排：小题在同一行接续排、放不下才换行，行高按内容压紧。个别题要在下方「第 N 题」卡片里勾「另起一行」或「独占整行」做微调。
             </p>
-            <Field label="阅卷分组（每几题一个批改单元）">
-              <Select
-                value={String(block.segmentSize ?? 0)}
-                onValueChange={(value) => onChange((draft) => {
-                  if (draft.type !== "subjective") return;
-                  const size = Number(value);
-                  draft.segmentSize = Number.isFinite(size) && size >= 1 ? Math.min(6, Math.floor(size)) : undefined;
-                })}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="0">整块一批（不拆）</SelectItem>
-                  <SelectItem value="1">每题一组</SelectItem>
-                  <SelectItem value="2">每 2 题一组（1-2 / 3-4 / 5-6）</SelectItem>
-                  <SelectItem value="3">每 3 题一组（1-3 / 4-6）</SelectItem>
-                  <SelectItem value="4">每 4 题一组</SelectItem>
-                  <SelectItem value="6">每 6 题一组</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <p className="text-xs text-muted-foreground">
-              切块与阅卷都按这个单元走：选「每 2 题一组」，填空题会切成 1-2、3-4、5-6 三张切块图，可以分别派给不同老师。
-            </p>
           </>
         )}
         {!isEssayBlock && block.questions.map((question) => (

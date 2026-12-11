@@ -554,6 +554,11 @@ export type AnswerBlockCrop = {
   maxScore?: number | null;
   /** 本题块是否允许 0.5 小数（来自 block_grading_config，用于打分面板） */
   hasHalfPoint?: number;
+  /**
+   * 本次阅卷任务被分配到的块内小题范围（题号）。来自 review_assignments.question_scope，
+   * 未设则整块；阅卷面板只显示/提交范围内的题。
+   */
+  questionScope?: number[] | null;
   /** Issue #174: 试卷池领取人（null=在池中待领） */
   claimedBy?: number | null;
   /** Issue #174: 领取时间 */
@@ -1794,6 +1799,12 @@ export interface ReviewAssignment {
   assignedStudentIds: number[];
   /** 1=自动再分配追加的份数（工作量均衡），0=初始分配 */
   autoAssigned: number;
+  /** 本次分配只批块内这些小题（题号）；空/未设 = 整块 */
+  questionScope?: number[] | null;
+  /** 该范围的最高分（未设则沿用题块配置的整块满分） */
+  maxScore?: number | null;
+  /** 1=允许 0.5 分 */
+  allowHalf?: number | null;
   createdAt: string;
 }
 

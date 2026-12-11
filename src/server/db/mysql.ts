@@ -1313,6 +1313,13 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE subjective_blocks ADD COLUMN segment_size INT NULL",
   ] });
 
+  // v78: 阅卷分配可缩小到块内指定小题，并自带满分/半分规则（与 SQLite v78 对齐）。
+  mariadbMigrations.push({ version: 78, name: "review-assignment-question-scope", sqls: [
+    "ALTER TABLE review_assignments ADD COLUMN question_scope TEXT NULL",
+    "ALTER TABLE review_assignments ADD COLUMN max_score DOUBLE NULL",
+    "ALTER TABLE review_assignments ADD COLUMN allow_half TINYINT NULL",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

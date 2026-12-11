@@ -6,6 +6,7 @@ import { Router } from "express";
 import { requirePermission } from "../middleware/auth";
 import { PERMISSIONS } from "../auth/permissions";
 import { requireExamAccess, requireGradingScope } from "../../apps/answer-card/server/middleware";
+import { applyScopeOverrides, getScopeOverrides } from "../services/ReviewScopeOverride";
 import {
   getPoolSummary,
   getPoolEntries,
@@ -64,6 +65,10 @@ router.get(
           ...(assignedIds ? { assignedStudentIds: assignedIds } : {})
         }
       );
+      // 分配若缩小到块内指定小题，把范围/满分/半分规则带到阅卷面板
+      if (teacherId) {
+        applyScopeOverrides(entries, await getScopeOverrides(examId, Number(teacherId)));
+      }
       res.json({ ok: true, data: { summary, entries } });
     } catch (err: unknown) {
       poolError(res, err);
@@ -88,6 +93,7 @@ router.post(
         classId: classId && Number.isFinite(classId) ? classId : undefined,
         privileged: isPrivilegedCaller((req as any).user)
       });
+      if (entry) applyScopeOverrides([entry], await getScopeOverrides(examId, Number(teacherId)));
       res.json({ ok: true, data: entry });
     } catch (err: unknown) {
       poolError(res, err);
@@ -111,6 +117,7 @@ router.post(
       const entry = await claimSpecificPaper(examId, blockId, cropId, teacherId, undefined, {
         privileged: isPrivilegedCaller((req as any).user)
       });
+      if (entry) applyScopeOverrides([entry], await getScopeOverrides(examId, Number(teacherId)));
       res.json({ ok: true, data: entry });
     } catch (err: unknown) {
       poolError(res, err);

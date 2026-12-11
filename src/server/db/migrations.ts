@@ -1472,6 +1472,15 @@ MIGRATIONS.push({ version: 77, name: "subjective-block-segment-size", up(db) {
   addColumnIfMissing(db, "subjective_blocks", "segment_size", "INTEGER");
 } });
 
+// v78：阅卷分配可「缩小到块内指定小题」并自带满分/半分规则。
+// question_scope 存题号 JSON 数组（如 [3,4]，NULL=整块）；
+// max_score 为该范围的最高分（NULL=沿用题块配置）；allow_half=1 表示允许 0.5 分。
+MIGRATIONS.push({ version: 78, name: "review-assignment-question-scope", up(db) {
+  addColumnIfMissing(db, "review_assignments", "question_scope", "TEXT");
+  addColumnIfMissing(db, "review_assignments", "max_score", "REAL");
+  addColumnIfMissing(db, "review_assignments", "allow_half", "INTEGER");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

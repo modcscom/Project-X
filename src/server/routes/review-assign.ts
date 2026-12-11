@@ -116,6 +116,62 @@ router.get(
   }
 );
 
+// GET /api/review-assign/exams/:examId/blocks/:blockId/questions — 块内小题清单（题号+分值）
+// 分配界面用它把「批改范围」缩小到具体小题，并按所选题目给出默认最高分。
+router.get(
+  "/exams/:examId/blocks/:blockId/questions",
+  requireExamAccess,
+  requirePermission(PERMISSIONS.GRADE_READ),
+  async (req, res) => {
+    try {
+      const examId = Number(req.params.examId);
+      const blockId = String(req.params.blockId ?? "");
+      const db = getMysqlDb();
+      const rows: Array<{ number: number; score: number | null }> = [];
+
+      // 主观块（subj_*）：subjective_questions.number / score
+      const subj = await db.all(
+        "SELECT number, score FROM subjective_questions WHERE block_id = ? ORDER BY number",
+        blockId
+      ) as Array<{ number: number; score: number | null }>;
+      rows.push(...subj.map((r) => ({ number: Number(r.number), score: r.score === null ? null : Number(r.score) })));
+
+      // 客观块（obj_*）：objective_questions.question_number / score
+      if (rows.length === 0) {
+        const obj = await db.all(
+          "SELECT question_number, score FROM objective_questions WHERE block_id = ? ORDER BY question_number",
+          blockId
+        ) as Array<{ question_number: number; score: number | null }>;
+        rows.push(...obj.map((r) => ({ number: Number(r.question_number), score: r.score === null ? null : Number(r.score) })));
+      }
+
+      // 兜底：题目表里没有（老卡/跨源），用切块里记录的题号
+      if (rows.length === 0) {
+        const crops = await db.all(
+          "SELECT question_numbers FROM answer_block_crops WHERE exam_id = ? AND block_id = ?",
+          examId, blockId
+        ) as Array<{ question_numbers: string | null }>;
+        const set = new Set<number>();
+        for (const crop of crops) {
+          if (!crop.question_numbers) continue;
+          try {
+            for (const v of JSON.parse(crop.question_numbers) as unknown[]) {
+              const n = Number(v);
+              if (Number.isFinite(n)) set.add(n);
+            }
+          } catch { /* 脏数据忽略 */ }
+        }
+        for (const n of Array.from(set).sort((a, b) => a - b)) rows.push({ number: n, score: null });
+      }
+
+      const totalScore = rows.reduce((sum, r) => sum + (r.score ?? 0), 0);
+      res.json({ ok: true, data: { blockId, questions: rows, totalScore } });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  }
+);
+
 // POST /api/review-assign/exams/:examId/blocks/:blockId — 创建分配（年级组长）
 router.post(
   "/exams/:examId/blocks/:blockId",
@@ -163,7 +219,27 @@ router.post(
       }
 
       const userId = (req as any).user?.id;
-      const assignments = await createAssignments(examId, String(req.params.blockId ?? ""), map, userId);
+      // 块内批改范围：给了 questionScope 就把这条分配缩小到指定小题，
+      // 并可自带最高分与「是否允许 0.5」，阅卷面板据此限制打分。
+      const rawScope = req.body?.questionScope;
+      let questionScope: number[] | null = null;
+      if (Array.isArray(rawScope)) {
+        const nums = rawScope.map((v) => Number(v)).filter((v) => Number.isFinite(v));
+        questionScope = nums.length > 0 ? Array.from(new Set(nums)).sort((a, b) => a - b) : null;
+      }
+      const rawMax = Number(req.body?.maxScore);
+      const maxScore = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : null;
+      const allowHalfRaw = req.body?.allowHalf;
+      const allowHalf = allowHalfRaw === true || allowHalfRaw === 1
+        ? 1
+        : allowHalfRaw === false || allowHalfRaw === 0
+          ? 0
+          : null;
+
+      const assignments = await createAssignments(
+        examId, String(req.params.blockId ?? ""), map, userId, undefined,
+        { questionScope, maxScore, allowHalf }
+      );
       res.json({ ok: true, data: assignments });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });

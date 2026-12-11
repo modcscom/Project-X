@@ -174,11 +174,21 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
         {
           method: "POST",
           body: JSON.stringify({
-            scores: current.questionNumbers.map((q: any) => ({
+          scores: (() => {
+            // 分配若只覆盖块内部分小题，只提交这些题，别的题留给负责该范围的老师
+            const scope = current.questionScope && current.questionScope.length > 0
+              ? new Set(current.questionScope.map(Number))
+              : null;
+            const numbers = scope
+              ? current.questionNumbers.filter((q: any) => scope.has(Number(q)))
+              : current.questionNumbers;
+            const effective = numbers.length > 0 ? numbers : current.questionNumbers;
+            return effective.map((q: any) => ({
               questionNumber: Number(q),
               scoreType: current.blockType || "subjective",
               ...(scoringMode === "per_question" ? { score } : {}),
-            })),
+            }));
+          })(),
             ...(scoringMode === "per_question" ? {} : { blockTotalScore: score }),
             status: "reviewed",
           }),
@@ -318,9 +328,19 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
         <div className="flex flex-col overflow-hidden bg-secondary">
           {/* 学生信息 */}
           {current && (
-            <div className="flex gap-4 px-4 py-2 text-sm text-muted-foreground">
+            <div className="flex flex-wrap gap-4 px-4 py-2 text-sm text-muted-foreground">
               <span>{current.studentName || `学生${current.studentId}`}</span>
               {current.studentNumber && <span>考号: {current.studentNumber}</span>}
+              {current.questionScope && current.questionScope.length > 0 ? (
+                <span className="rounded bg-warning-soft px-2 py-0.5 text-warning-fg">
+                  本次只批第 {current.questionScope.join("、")} 题（满分 {maxScore}）
+                </span>
+              ) : (
+                <span>整块批改（满分 {maxScore}）</span>
+              )}
+              {current.questionScope && current.questionScope.length > 0 && (
+                <span className="text-destructive-fg">分段计分接口尚未接通，暂不能提交，请改用整块分配</span>
+              )}
             </div>
           )}
 
@@ -440,7 +460,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
             className="mb-2 min-h-14 text-lg [touch-action:manipulation]"
             icon={<Save className="size-5" />}
             loading={saving}
-            disabled={!current || Boolean(current.reviewIssue) || (scoringMode === "per_question" && !supportsPerQuestion) || !hasEnteredScore}
+            disabled={!current || Boolean(current.reviewIssue) || (scoringMode === "per_question" && !supportsPerQuestion) || !hasEnteredScore || Boolean(current.questionScope?.length)}
             onClick={() => handleSubmit()}
           >
             {saving ? "保存中..." : "保存并下一份"}

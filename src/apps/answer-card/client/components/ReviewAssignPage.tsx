@@ -9,8 +9,8 @@
 //  · GET    /api/review-pool/exams/:examId/blocks/:blockId        （#218 试卷池管理）
 //  · POST   /api/review-pool/exams/:examId/blocks/:blockId/crops/:cropId/release （#218 强制释放）
 // 请求/响应形状与权限判断零改动，仅替换视觉层。
-import React, { useState, useEffect, useCallback } from "react";
-import { AlertTriangle, CheckCircle2, Dices, RefreshCw, UserPlus, X, Users } from "lucide-react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { AlertTriangle, CheckCircle2, Dices, RefreshCw, UserPlus, X, Users, SlidersHorizontal } from "lucide-react";
 import { fetchJson } from "../auth/api";
 import type { ReviewAssignment, ReviewBlockSummary, ReviewPoolEntry, ReviewPoolSummary } from "../../../../shared/types";
 import {
@@ -40,6 +40,7 @@ interface Props {
 
 type TeacherOption = { id: number; name: string; subject: string | null };
 type AssignmentInput = { teacherId: number; count: number };
+type BlockQuestion = { number: number; score: number | null };
 
 export function ReviewAssignPage({ examId }: Props) {
   const [blocks, setBlocks] = useState<ReviewBlockSummary[]>([]);
@@ -53,6 +54,11 @@ export function ReviewAssignPage({ examId }: Props) {
   const [msgTone, setMsgTone] = useState<"success" | "error" | "">("");
   const [poolData, setPoolData] = useState<{ summary: ReviewPoolSummary; entries: ReviewPoolEntry[] } | null>(null);
   const [poolMsg, setPoolMsg] = useState("");
+  // 块内批改范围：默认空 = 整块；勾选具体小题后可单独设满分与 0.5 规则
+  const [blockQuestions, setBlockQuestions] = useState<BlockQuestion[]>([]);
+  const [scopeSel, setScopeSel] = useState<number[]>([]);
+  const [maxScoreInput, setMaxScoreInput] = useState<string>("");
+  const [allowHalf, setAllowHalf] = useState(false);
 
   // 加载题块列表
   useEffect(() => {
@@ -102,6 +108,35 @@ export function ReviewAssignPage({ examId }: Props) {
     if (selectedBlockId) loadPool(selectedBlockId);
   }, [selectedBlockId, loadPool]);
 
+  // 块内小题清单（题号 + 分值）：用来把批改范围缩到具体小题
+  useEffect(() => {
+    if (!selectedBlockId) { setBlockQuestions([]); return; }
+    let active = true;
+    fetchJson<{ ok: boolean; data: { questions: BlockQuestion[] } }>(
+      `/api/review-assign/exams/${examId}/blocks/${encodeURIComponent(selectedBlockId)}/questions`
+    )
+      .then((res) => { if (active && res.ok) setBlockQuestions(res.data.questions); })
+      .catch(() => { if (active) setBlockQuestions([]); });
+    setScopeSel([]);
+    setMaxScoreInput("");
+    setAllowHalf(false);
+    return () => { active = false; };
+  }, [examId, selectedBlockId]);
+
+  // 选中范围变化时，满分自动带出「所选题目分值合计」（用户可再手改）
+  const scopeScoreSum = useMemo(
+    () => blockQuestions.filter((q) => scopeSel.includes(q.number)).reduce((sum, q) => sum + (q.score ?? 0), 0),
+    [blockQuestions, scopeSel]
+  );
+  const allScoreSum = useMemo(
+    () => blockQuestions.reduce((sum, q) => sum + (q.score ?? 0), 0),
+    [blockQuestions]
+  );
+  useEffect(() => {
+    if (scopeSel.length === 0) { setMaxScoreInput(""); return; }
+    setMaxScoreInput(String(Number(scopeScoreSum.toFixed(2))));
+  }, [scopeSel, scopeScoreSum]);
+
   // 更新输入行
   const updateInput = (idx: number, field: "teacherId" | "count", value: number) => {
     const next = [...inputs];
@@ -123,7 +158,15 @@ export function ReviewAssignPage({ examId }: Props) {
     try {
       const res = await fetchJson<{ ok: boolean; error?: string }>(
         `/api/review-assign/exams/${examId}/blocks/${encodeURIComponent(selectedBlockId)}`,
-        { method: "POST", body: JSON.stringify({ teacherCounts }) }
+        {
+          method: "POST",
+          body: JSON.stringify({
+            teacherCounts,
+            ...(scopeSel.length > 0 ? { questionScope: scopeSel } : {}),
+            ...(scopeSel.length > 0 && maxScoreInput.trim() !== "" ? { maxScore: Number(maxScoreInput) } : {}),
+            ...(scopeSel.length > 0 ? { allowHalf } : {}),
+          })
+        }
       );
       if (res.ok) {
         setMsg("分配成功！系统已随机分配学生");
@@ -240,6 +283,11 @@ export function ReviewAssignPage({ examId }: Props) {
                     <span className="flex-1 truncate text-foreground">
                       {a.teacherName ?? `教师${a.teacherId}`}
                     </span>
+                    <span className="text-xs text-muted-foreground">
+                      {a.questionScope && a.questionScope.length > 0
+                        ? `第 ${a.questionScope.join("、")} 题${a.maxScore !== null && a.maxScore !== undefined ? ` · 满分 ${a.maxScore}` : ""}${a.allowHalf === 1 ? " · 含0.5" : ""}`
+                        : "整块"}
+                    </span>
                     <span className="tabular-nums text-muted-foreground">
                       {a.studentCount} 份
                     </span>
@@ -260,6 +308,79 @@ export function ReviewAssignPage({ examId }: Props) {
           {/* 新建分配 */}
           <section className="flex flex-col gap-3 border-t border-border-subtle pt-4">
             <h3 className="text-sm font-medium text-foreground">新建分配</h3>
+
+            {/* 块内批改范围：不选 = 整块；选了只批这些小题 */}
+            {blockQuestions.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-md border border-border-subtle p-3">
+                <div className="flex items-center gap-2 text-sm text-foreground">
+                  <SlidersHorizontal className="size-3.5" />
+                  批改范围
+                  <span className="text-xs text-muted-foreground">
+                    （不选 = 整块，满分 {Number(allScoreSum.toFixed(2))} 分）
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    variant={scopeSel.length === 0 ? "primary" : "outline"}
+                    size="sm"
+                    onClick={() => setScopeSel([])}
+                  >
+                    整块
+                  </Button>
+                  {blockQuestions.map((q) => {
+                    const active = scopeSel.includes(q.number);
+                    return (
+                      <Button
+                        key={q.number}
+                        variant={active ? "primary" : "outline"}
+                        size="sm"
+                        aria-pressed={active}
+                        onClick={() => setScopeSel((prev) =>
+                          prev.includes(q.number) ? prev.filter((n) => n !== q.number) : [...prev, q.number].sort((a, b) => a - b)
+                        )}
+                      >
+                        {q.number}
+                        {q.score !== null && <span className="ml-1 text-xs opacity-70">{q.score}分</span>}
+                      </Button>
+                    );
+                  })}
+                </div>
+
+                {scopeSel.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-foreground">
+                      本范围最高分
+                      <Input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={maxScoreInput}
+                        onChange={(e) => setMaxScoreInput(e.target.value)}
+                        className="w-24 tabular-nums"
+                        aria-label="本范围最高分"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={allowHalf}
+                        onChange={(e) => setAllowHalf(e.target.checked)}
+                      />
+                      允许 0.5 分
+                    </label>
+                    <span className="text-xs text-muted-foreground">
+                      阅卷时只显示第 {scopeSel.join("、")} 题，打分上限为本范围最高分。
+                    </span>
+                    {blockQuestions.some((q) => scopeSel.includes(q.number) && (q.score ?? 0) <= 0) && (
+                      <span className="w-full rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">
+                        所选小题里有在答题卡上没设分值的题目（本卡填空题分值记在首题）。
+                        按范围阅卷需要服务端支持分段计分，这一项还在做；在此之前请用「整块」分配，否则老师那边提交不了。
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {inputs.map((input, idx) => (
               <div key={idx} className="flex flex-wrap items-center gap-2">

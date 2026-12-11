@@ -16,6 +16,7 @@ import {
 } from "../services/ReviewService";
 import { getReviewTrace } from "../services/ReviewService";
 import { buildAssignedSliceClause, type AssignedSliceClause } from "../services/ReviewPoolService";
+import { applyScopeOverrides, getScopeOverrides } from "../services/ReviewScopeOverride";
 import type { ReviewSubmitScoreInput } from "../../shared/types";
 import { getMysqlDb } from "../db";
 
@@ -115,6 +116,10 @@ router.get("/exams/:examId/block-crops", requireExamAccess, async (req, res, nex
       status: status || undefined,
       assignedSlice: slice
     });
+    // 分配缩小到块内小题时，把范围/满分/半分带到清单（原图与阅卷面板同一口径）
+    if (req.user?.id) {
+      applyScopeOverrides(rows, await getScopeOverrides(examId, Number(req.user.id)));
+    }
     res.json({ examId, rows });
   } catch (error) {
     next(error);
