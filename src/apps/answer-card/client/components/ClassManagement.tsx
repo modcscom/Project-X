@@ -73,6 +73,14 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
+/**
+ * 学号只保留数字/字母本体：老师常把账号规则里的 P 前缀一起填进「学号」，
+ * 过去会拼成 PP2600100 这种账号，名单里和答题卡上涂的号码全对不上。
+ */
+function normalizeStudentNumber(raw: string): string {
+  return raw.trim().replace(/^[Pp]+/, "");
+}
+
 function extractStudents(rows: string[][]): Array<{ name: string; student_number: string; username: string }> {
   if (rows.length === 0) return [];
   const first = rows[0];
@@ -605,10 +613,10 @@ export function ClassManagement() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: `P${newStudentNumber.trim()}`,
+          username: `P${normalizeStudentNumber(newStudentNumber)}`,
           name: newStudentName.trim(),
           role: "student",
-          student_number: newStudentNumber.trim()
+          student_number: normalizeStudentNumber(newStudentNumber)
         })
       });
 
@@ -642,10 +650,10 @@ export function ClassManagement() {
         body: JSON.stringify({
           // 账号规则与批量导入保持一致（P+学号）。此前这里直接拿学号当账号，
           // 同一名学生可能被建成「26001」和「P26001」两个账号，也容易被手误成「p2600100」。
-          username: `P${newStudentNumber.trim()}`,
+          username: `P${normalizeStudentNumber(newStudentNumber)}`,
           name: newStudentName.trim(),
           role: "student",
-          student_number: newStudentNumber.trim()
+          student_number: normalizeStudentNumber(newStudentNumber)
         })
       });
       // 有选中班级就顺手加入：否则学生只建在账号表里，班级花名册上永远看不到，
@@ -681,10 +689,10 @@ export function ClassManagement() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: `P${newStudentNumber.trim()}`,
+          username: `P${normalizeStudentNumber(newStudentNumber)}`,
           name: newStudentName.trim(),
           role: "student",
-          student_number: newStudentNumber.trim()
+          student_number: normalizeStudentNumber(newStudentNumber)
         })
       });
 

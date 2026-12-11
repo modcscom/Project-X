@@ -158,7 +158,8 @@ export class UserRepository {
     const prepared: Array<{ row: BatchStudentInput; username: string; hash: string; initialPassword: string }> = [];
     for (const row of rows) {
       const username = (row.username || row.student_number || "").trim();
-      const studentNumber = (row.student_number || "").trim();
+      // 学号剥掉误填的 P 前缀：账号规则是 P+学号，学号本身不该带 P（否则拼出 PP2600100）
+      const studentNumber = (row.student_number || "").trim().replace(/^[Pp]+/, "");
       if (!username || !studentNumber || !row.name) { result.errors.push({ row, message: "缺少用户名/学号/姓名" }); continue; }
       if (await this.usernameExists(username) || await this.studentNumberExists(studentNumber)) { result.skipped++; result.errors.push({ row, message: "用户名或学号已存在" }); continue; }
       // 显式密码优先；缺失时生成不可推导随机初始密码（不再以学号兜底）
@@ -314,7 +315,7 @@ export class UserRepository {
           if (rawClassName) currentClassName = rawClassName;
           const gradeName = currentGradeName;
           const className = stripGradePrefix(currentClassName, gradeName);
-          const studentNumber = (row[numberIdx] ?? "").trim(), studentName = (row[nameIdx] ?? "").trim();
+          const studentNumber = (row[numberIdx] ?? "").trim().replace(/^[Pp]+/, ""), studentName = (row[nameIdx] ?? "").trim();
           if (!studentNumber && !studentName) continue;
           if (!studentNumber || !studentName) { result.students.errors.push({ row, message: "缺少学号/姓名" }); continue; }
           const username = `P${studentNumber}`, password = generateRandomInitialPassword();
