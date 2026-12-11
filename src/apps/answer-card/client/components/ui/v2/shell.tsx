@@ -298,6 +298,8 @@ export interface PageHeaderProps {
   subtitle?: React.ReactNode;
   /** 标题左侧（返回按钮 / 面包屑） */
   leading?: React.ReactNode;
+  /** 标题上方的层级路径（如「考务管理 / 考试管理」），商业软件式定位 */
+  breadcrumb?: React.ReactNode;
   /** 右置动作区：主按钮 ≤1（§5.1） */
   actions?: React.ReactNode;
   className?: string;
@@ -307,6 +309,7 @@ export function PageHeader({
   title,
   subtitle,
   leading,
+  breadcrumb,
   actions,
   className,
 }: PageHeaderProps) {
@@ -319,6 +322,11 @@ export function PageHeader({
     >
       {leading}
       <div className="flex min-w-0 flex-1 flex-col gap-0.35">
+        {breadcrumb && (
+          <span className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {breadcrumb}
+          </span>
+        )}
         <h1 className="truncate text-lg font-semibold text-foreground">
           {title}
         </h1>

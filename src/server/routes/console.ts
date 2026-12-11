@@ -18,6 +18,7 @@ import { getMysqlDb, type DbAdapter } from "../db";
 import { readBuildInfo } from "../lib/buildInfo";
 import { authMiddleware, requirePermission } from "../middleware/auth";
 import { PERMISSIONS } from "../auth/permissions";
+import { listOperationLogs } from "../middleware/operation-log";
 
 const router = Router();
 router.use(authMiddleware);
@@ -143,6 +144,26 @@ router.get("/activity", async (_req, res, next) => {
       recentCards,
       generatedAt: new Date().toISOString(),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── GET /api/admin/console/operation-logs ───────────────
+// v84：统一操作日志（谁、什么时候、对哪个对象做了什么、结果如何）。仅系统管理员可读。
+router.get("/operation-logs", async (req, res, next) => {
+  try {
+    const query = req.query as Record<string, string | undefined>;
+    const result = await listOperationLogs({
+      actor: query.actor,
+      from: query.from,
+      to: query.to,
+      keyword: query.keyword,
+      targetType: query.targetType,
+      limit: Number(query.limit) || 100,
+      offset: Number(query.offset) || 0,
+    });
+    res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
   }

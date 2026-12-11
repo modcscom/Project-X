@@ -1385,6 +1385,20 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ] });
 
+  // v84: 统一操作日志（与 SQLite 对齐）。
+  mariadbMigrations.push({ version: 84, name: "operation-logs", sqls: [
+    `CREATE TABLE IF NOT EXISTS operation_logs (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      actor_id INT NULL, actor_name VARCHAR(64) NULL, actor_role VARCHAR(32) NULL,
+      method VARCHAR(8) NOT NULL, path VARCHAR(255) NOT NULL,
+      action VARCHAR(64) NOT NULL, target_type VARCHAR(32) NULL, target_id VARCHAR(64) NULL,
+      status INT NULL, ip VARCHAR(64) NULL, detail VARCHAR(500) NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_operation_logs_created (created_at),
+      INDEX idx_operation_logs_actor (actor_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

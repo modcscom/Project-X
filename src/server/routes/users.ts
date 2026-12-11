@@ -37,8 +37,7 @@ function resolveRoleId(role: unknown): number | null {
   return null;
 }
 
-/** 检查当前活跃管理员数量，<=1 表示不允许停用/降级最后一名管理员。 */
-async function isLastActiveAdmin(): Promise<boolean> {
+/** 检查当前活跃管理员数量，<=1 表示不允许停用/降级最后一名管理员。 */async function isLastActiveAdmin(): Promise<boolean> {
   const admins = await userRepo.adminListUsers({ roleName: ROLE_NAMES.ADMIN, pageSize: 1000 });
   return admins.total <= 1;
 }
@@ -206,13 +205,12 @@ router.put("/:id", async (req: Request, res: Response) => {
     }
     if (permissions_extra !== undefined) {
       // v81：按人追加权限。只允许「追加」白名单里的业务权限，管理员身份（"*"）不能从这里拿到。
-      const ALLOWED_EXTRA = [
-        "card:write", "exam:write", "score:edit", "grade:write", "scan:upload",
-        "review:assign", "review:recheck", "review:grade", "review:read",
-        "class:manage", "system:manage"
-      ];
+      // v83：白名单直接由 PERMISSIONS 生成，避免新增权限后忘记登记（此前 scan:manage 就漏在这里，
+      // 前端勾选后保存被 400「不支持的权限」拒绝）。用户管理权限仍只能由管理员角色持有。
+      const ALLOWED_EXTRA = Object.values(PERMISSIONS).filter((p) => p !== PERMISSIONS.USER_MANAGE);
+      const allowed = new Set<string>(ALLOWED_EXTRA);
       const raw = Array.isArray(permissions_extra) ? permissions_extra : [];
-      const invalid = raw.map(String).filter((p) => !ALLOWED_EXTRA.includes(p));
+      const invalid = raw.map(String).filter((p) => !allowed.has(p));
       if (invalid.length > 0) {
         res.status(400).json({ message: `不支持的权限：${invalid.join("、")}` });
         return;

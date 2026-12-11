@@ -445,6 +445,9 @@ export function AdminConsolePage({ onBack }: Props) {
         )}
       </SectionCard>
 
+      {/* 操作日志（v84）：统一写操作审计 */}
+      <OperationLogPanel />
+
       {/* 数据保留策略 */}
       <SectionCard title="数据保留策略" desc="各考试类型的数据保留天数与自动归档/删除策略。">
         {policies.length === 0 ? (
@@ -461,8 +464,7 @@ export function AdminConsolePage({ onBack }: Props) {
   );
 }
 
-function PolicyRow({ policy, onSave }: { policy: RetentionPolicy; onSave: (p: RetentionPolicy) => Promise<void> }) {
-  const [draft, setDraft] = useState<RetentionPolicy>(policy);
+function PolicyRow({ policy, onSave }: { policy: RetentionPolicy; onSave: (p: RetentionPolicy) => Promise<void> }) {  const [draft, setDraft] = useState<RetentionPolicy>(policy);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -510,5 +512,176 @@ function PolicyRow({ policy, onSave }: { policy: RetentionPolicy; onSave: (p: Re
         {saving ? "保存中..." : "保存"}
       </Button>
     </div>
+  );
+}
+
+// ── 操作日志（v84）──────────────────────────────────────
+
+type OperationLogRow = {
+  id: number;
+  actorId: number | null;
+  actorName: string | null;
+  actorRole: string | null;
+  method: string;
+  path: string;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  status: number | null;
+  ip: string | null;
+  detail: string | null;
+  createdAt: string;
+};
+
+type OperationLogResponse = {
+  ok: boolean;
+  rows: OperationLogRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  targetTypes: string[];
+};
+
+const STATUS_TONE = (status: number | null): string => {
+  if (status == null) return "bg-secondary text-muted-foreground";
+  if (status >= 500) return "bg-destructive-soft text-destructive-fg";
+  if (status >= 400) return "bg-warning-soft text-warning-fg";
+  return "bg-success-soft text-success-fg";
+};
+
+function OperationLogPanel() {
+  const [rows, setRows] = useState<OperationLogRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [targetTypes, setTargetTypes] = useState<string[]>([]);
+  const [page, setPage] = useState(0);
+  const [actor, setActor] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [targetType, setTargetType] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [loading, setLoading] = useState(true);
+  const pageSize = 50;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const query = new URLSearchParams({ limit: String(pageSize), offset: String(page * pageSize) });
+      if (actor.trim()) query.set("actor", actor.trim());
+      if (keyword.trim()) query.set("keyword", keyword.trim());
+      if (targetType) query.set("targetType", targetType);
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
+      const res = await fetchJson<OperationLogResponse>(`/api/admin/console/operation-logs?${query.toString()}`);
+      setRows(Array.isArray(res?.rows) ? res.rows : []);
+      setTotal(Number(res?.total ?? 0));
+      setTargetTypes(Array.isArray(res?.targetTypes) ? res.targetTypes : []);
+    } catch {
+      setRows([]);
+      setTotal(0);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, actor, keyword, targetType, from, to]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const exportCsv = () => {
+    const header = ["时间", "操作人", "角色", "动作", "对象类型", "对象ID", "结果", "接口", "IP", "详情"];
+    const lines = rows.map((row) => [
+      fmtDateTime(row.createdAt), row.actorName ?? "", row.actorRole ?? "", row.action,
+      row.targetType ?? "", row.targetId ?? "", String(row.status ?? ""), `${row.method} ${row.path}`,
+      row.ip ?? "", (row.detail ?? "").replace(/\s+/g, " "),
+    ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","));
+    const blob = new Blob(["\ufeff" + [header.join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `操作日志_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <SectionCard
+      title="操作日志"
+      desc="记录所有写操作：谁、什么时候、对哪个对象做了什么、成功还是被拒。只记写请求（登录、改卡、建考、分配、改分、删除等），不记录浏览与图片读取；不保存密码等敏感内容。"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="操作人">
+            <Input value={actor} onChange={(e) => { setActor(e.target.value); setPage(0); }} placeholder="姓名或 ID" className="w-32" />
+          </Field>
+          <Field label="对象类型">
+            <select
+              className="h-9 w-28 rounded-md border border-border bg-card px-2 text-sm"
+              value={targetType}
+              onChange={(e) => { setTargetType(e.target.value); setPage(0); }}
+            >
+              <option value="">全部</option>
+              {targetTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+            </select>
+          </Field>
+          <Field label="从">
+            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} className="w-36" />
+          </Field>
+          <Field label="到">
+            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} className="w-36" />
+          </Field>
+          <Field label="关键字">
+            <Input value={keyword} onChange={(e) => { setKeyword(e.target.value); setPage(0); }} placeholder="路径 / 动作 / 详情" className="w-44" />
+          </Field>
+          <Button variant="outline" size="sm" onClick={() => void load()}><RefreshCw size={14} /> 查询</Button>
+          <Button variant="outline" size="sm" onClick={exportCsv} disabled={rows.length === 0}>导出 CSV</Button>
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-muted-foreground">读取中...</p>
+        ) : rows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">没有符合条件的操作记录。</p>
+        ) : (
+          <div className="overflow-x-auto rounded-md border border-border-subtle">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="bg-secondary/60 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2">时间</th>
+                  <th className="px-3 py-2">操作人</th>
+                  <th className="px-3 py-2">动作</th>
+                  <th className="px-3 py-2">对象</th>
+                  <th className="px-3 py-2">结果</th>
+                  <th className="px-3 py-2">详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className="border-t border-border-subtle">
+                    <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-muted-foreground">{fmtDateTime(row.createdAt)}</td>
+                    <td className="px-3 py-2">{row.actorName ?? "—"}<span className="ml-1 text-xs text-muted-foreground">{row.actorRole ?? ""}</span></td>
+                    <td className="px-3 py-2">{row.action}</td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{row.targetType ?? "—"}{row.targetId ? ` #${row.targetId}` : ""}</td>
+                    <td className="px-3 py-2">
+                      <span className={`rounded px-1.5 py-0.5 text-xs tabular-nums ${STATUS_TONE(row.status)}`}>{row.status ?? "—"}</span>
+                    </td>
+                    <td className="max-w-[320px] px-3 py-2 text-xs text-muted-foreground">
+                      <div className="truncate" title={`${row.method} ${row.path}`}>{row.method} {row.path}</div>
+                      {row.detail && <div className="truncate" title={row.detail}>{row.detail}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>共 {fmtNum(total)} 条，第 {page + 1} / {pages} 页</span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>上一页</Button>
+            <Button variant="outline" size="sm" disabled={page + 1 >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
   );
 }

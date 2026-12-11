@@ -14,6 +14,8 @@ import {
   ExternalLink,
   FileDown,
   FolderOpen,
+  Gauge,
+  GraduationCap,
   ImagePlus,
   Layers,
   ListPlus,
@@ -1504,22 +1506,30 @@ function App() {
     }
   }
 
+  /**
+   * 左侧导航（v84 信息架构重构，对齐商业网阅软件）：
+   * 按「工作台 / 考务管理 / 数据分析 / 系统管理」四段分组，同一业务的动作放在同一段里，
+   * 而不是把「答题卡设计」「考试管理」平铺成一串同级入口。
+   * 每段只在至少有一个可见项时出现，普通教师不会看到空的「系统管理」。
+   */
   const railNavItems: Array<
     | { type: "item"; id: AppMode; icon: ReactElement; label: string; onClick?: () => void | Promise<void> }
     | { type: "group"; label: string }
   > = useMemo(() => {
     const items: typeof railNavItems = [];
-    if (canOpenMode("home")) {
-      items.push({ type: "item", id: "home", icon: <Home />, label: "首页" });
-    }
-    if (canReviewWork) {
-      items.push({ type: "item", id: "review-work", icon: <ClipboardCheck />, label: "我的阅卷" });
-    }
-    if (canDesign) {
-      items.push({ type: "item", id: "design", icon: <SquarePen />, label: "答题卡设计" });
-    }
+    const pushGroup = (label: string, entries: typeof items) => {
+      if (entries.length === 0) return;
+      items.push({ type: "group", label });
+      items.push(...entries);
+    };
+
+    const workbench: typeof items = [];
+    if (canOpenMode("home")) workbench.push({ type: "item", id: "home", icon: <Home />, label: "工作台总览" });
+    if (canReviewWork) workbench.push({ type: "item", id: "review-work", icon: <ClipboardCheck />, label: "我的阅卷" });
+
+    const examOps: typeof items = [];
     if (canManageExams) {
-      items.push({
+      examOps.push({
         type: "item",
         id: "exam-manage",
         icon: <ClipboardList />,
@@ -1530,28 +1540,22 @@ function App() {
         },
       });
     }
-    if (canAnalyze) {
-      items.push({ type: "item", id: "analysis", icon: <BarChart3 />, label: "成绩分析", onClick: loadExams });
-    }
-    if (showScoresTab) {
-      items.push({ type: "item", id: "scores", icon: <BarChart3 />, label: "我的成绩" });
-    }
-    // 个人账号设置：所有已登录用户可访问（与「账号管理/全局设置」管理区相邻）
-    if (canOpenMode("account-settings")) {
-      items.push({ type: "item", id: "account-settings", icon: <UserCog />, label: "账号设置" });
-    }
-    if (canManageAccounts || canManageGlobal) {
-      items.push({ type: "group", label: "管理" });
-    }
-    if (canManageAccounts) {
-      items.push({ type: "item", id: "account", icon: <Users />, label: "账号管理" });
-    }
-    if (canManageGlobal) {
-      items.push({ type: "item", id: "global-settings", icon: <Settings />, label: "全局设置" });
-    }
-    if (canManageGlobal) {
-      items.push({ type: "item", id: "admin-console", icon: <BarChart3 />, label: "控制台" });
-    }
+    if (canDesign) examOps.push({ type: "item", id: "design", icon: <SquarePen />, label: "答题卡与模板" });
+
+    const data: typeof items = [];
+    if (canAnalyze) data.push({ type: "item", id: "analysis", icon: <BarChart3 />, label: "成绩分析", onClick: loadExams });
+    if (showScoresTab) data.push({ type: "item", id: "scores", icon: <GraduationCap />, label: "我的成绩" });
+
+    const system: typeof items = [];
+    if (canManageAccounts) system.push({ type: "item", id: "account", icon: <Users />, label: "账号与班级" });
+    if (canManageGlobal) system.push({ type: "item", id: "global-settings", icon: <Settings />, label: "全局设置" });
+    if (canManageGlobal) system.push({ type: "item", id: "admin-console", icon: <Gauge />, label: "管理员控制台" });
+    if (canOpenMode("account-settings")) system.push({ type: "item", id: "account-settings", icon: <UserCog />, label: "账号设置" });
+
+    pushGroup("工作台", workbench);
+    pushGroup("考务管理", examOps);
+    pushGroup("数据分析", data);
+    pushGroup("系统管理", system);
     return items;
   }, [canOpenMode, canReviewWork, canDesign, canManageExams, canAnalyze, showScoresTab, canManageAccounts, canManageGlobal, loadExams, loadExamGroups]);
 
@@ -1707,28 +1711,46 @@ function App() {
 
   const pageTitle =
     mode === "home"
-      ? "首页"
+      ? "工作台总览"
       : mode === "scores"
         ? "我的成绩"
         : mode === "analysis"
           ? "成绩分析"
           : mode === "exam-manage"
             ? "考试管理"
-            : mode === "account"
-              ? "账号管理"
-              : mode === "account-settings"
-                ? "账号设置"
-                : mode === "sponsor"
-                ? "支持项目"
-                : mode === "guide"
-                  ? "使用说明"
-                  : mode === "global-settings"
-                    ? "全局设置"
-                    : mode === "permissions"
-                      ? "权限说明"
-                      : mode === "design" && designScreen === "select"
-                        ? "答题卡"
-                        : mode === "design" ? "答题卡设计器" : card?.title ?? (canDesign ? "答题卡设计器" : "答题卡系统");
+            : mode === "review-work"
+              ? "我的阅卷"
+              : mode === "account"
+                ? "账号与班级"
+                : mode === "account-settings"
+                  ? "账号设置"
+                  : mode === "sponsor"
+                  ? "支持项目"
+                  : mode === "guide"
+                    ? "使用说明"
+                    : mode === "global-settings"
+                      ? "全局设置"
+                      : mode === "permissions"
+                        ? "权限说明"
+                        : mode === "admin-console"
+                          ? "管理员控制台"
+                          : mode === "design" && designScreen === "select"
+                            ? "答题卡与模板"
+                            : mode === "design" ? "答题卡设计器" : card?.title ?? (canDesign ? "答题卡设计器" : "答题卡系统");
+
+  /** 页头层级路径：与左侧导航分组一一对应，便于在深页里知道自己处在哪个模块。 */
+  const pageBreadcrumb =
+    mode === "home" || mode === "review-work"
+      ? "工作台"
+      : mode === "exam-manage" || mode === "design"
+        ? "考务管理"
+        : mode === "analysis" || mode === "scores"
+          ? "数据分析"
+          : mode === "account" || mode === "global-settings" || mode === "admin-console"
+            ? "系统管理"
+            : mode === "account-settings"
+              ? "个人"
+              : undefined;
 
   const pageSubtitle =
     mode === "home"
@@ -1894,6 +1916,7 @@ function App() {
           <PageHeader
             title={pageTitle}
             subtitle={pageSubtitle}
+            breadcrumb={pageBreadcrumb}
              leading={undefined}
             actions={
               <div className="flex items-center gap-2">

@@ -1584,6 +1584,29 @@ MIGRATIONS.push({ version: 83, name: "exam-paper-issues", up(db) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_exam_paper_issues_exam ON exam_paper_issues (exam_id, status)");
 } });
 
+// v84：统一操作日志。此前只有「成绩公布」和「回评」两类专项审计，管理动作没有统一留痕。
+MIGRATIONS.push({ version: 84, name: "operation-logs", up(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS operation_logs (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id    INTEGER,
+      actor_name  TEXT,
+      actor_role  TEXT,
+      method      TEXT NOT NULL,
+      path        TEXT NOT NULL,
+      action      TEXT NOT NULL,
+      target_type TEXT,
+      target_id   TEXT,
+      status      INTEGER,
+      ip          TEXT,
+      detail      TEXT,
+      created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_operation_logs_created ON operation_logs (created_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_operation_logs_actor ON operation_logs (actor_id, created_at)");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

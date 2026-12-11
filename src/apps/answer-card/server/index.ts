@@ -135,6 +135,7 @@ import {
   type CropFileMove,
 } from "../../../server/services/AnswerBlockCropService";
 import { optionalAuth, authMiddleware, refreshAuthenticatedUser, recheckWritePermission, requirePermission } from "../../../server/middleware/auth";
+import { operationLog } from "../../../server/middleware/operation-log";
 import { requirePasswordChangeCompleted } from "../../../server/middleware/auth";
 import { authService } from "../../../server/services/AuthService";
 import { initPermissionCache, roleHasPermission, userHasPermission, PERMISSIONS, ROLE_IDS } from "../../../server/auth/permissions";
@@ -995,6 +996,9 @@ export async function createApp(): Promise<express.Express> {
 
   // 在所有 /api 路由前解析身份（有 token 即挂载 req.user，无 token 放行）
   app.use("/api", optionalAuth);
+
+  // v84：统一操作日志。必须挂在 optionalAuth 之后，才能记到操作人；只记写请求。
+  app.use("/api", operationLog);
 
   // 认证与账号控制系统路由
   app.use("/api/auth", authRoutes);

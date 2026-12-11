@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Award, BarChart3, BookOpen, ChevronRight, ClipboardList, ScanLine, SquarePen, Users } from "lucide-react";
 import { fetchJson } from "../auth/api";
 import type { DashboardData } from "../../../../shared/types";
-import { Badge, Card, CardContent, CardDescription, CardTitle, Skeleton } from "../components/ui/v2";
+import { Badge, Card, CardContent, CardDescription, CardTitle, Skeleton, StatCard, StatCardRow } from "../components/ui/v2";
 
 interface Props {
   userRole: string;
@@ -24,6 +24,8 @@ const moduleCards = [
 export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterExam, onOpenAnalysis }: Props) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [recentExams, setRecentExams] = useState<Array<{ id: number; name: string; subject?: string | null; exam_date?: string | null }>>([]);
+  // v84：工作台总览补「待办」维度——只统计本人被分配的切块，学生端不请求。
+  const [myReview, setMyReview] = useState<{ exams: number; pending: number; assigned: number; ongoing: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const loadDashboard = useCallback(async () => {
     try {
@@ -31,9 +33,19 @@ export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterE
       if (res.ok) setDashboard(res.data);
       const exams = await fetchJson<Array<{ id: number; name: string; subject?: string | null; exam_date?: string | null }>>("/api/exams");
       setRecentExams(exams.slice(0, 4));
+      if (userRole !== "student") {
+        const mine = await fetchJson<{ ok: boolean; data: Array<{ examId: number; totalCount: number; pendingCount: number }> }>("/api/review/my-exams");
+        const rows = Array.isArray(mine?.data) ? mine.data : [];
+        setMyReview({
+          exams: rows.length,
+          pending: rows.reduce((sum, row) => sum + Number(row.pendingCount ?? 0), 0),
+          assigned: rows.reduce((sum, row) => sum + Number(row.totalCount ?? 0), 0),
+          ongoing: rows.filter((row) => Number(row.pendingCount ?? 0) > 0).length,
+        });
+      }
     } catch { /* dashboard is supplemental */ }
     setLoading(false);
-  }, []);
+  }, [userRole]);
   useEffect(() => { void loadDashboard(); }, [loadDashboard]);
 
   const isAdmin = userRole === "admin";
@@ -80,9 +92,16 @@ export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterE
         ))}
       </div>
 
+      {myReview && (
+        <StatCardRow>
+          <StatCard label="待阅份数" value={String(myReview.pending)} hint={myReview.pending > 0 ? "我名下尚未批阅的切片" : "当前没有待阅任务"} />
+          <StatCard label="参与考试" value={String(myReview.exams)} hint={`其中 ${myReview.ongoing} 场尚未批完`} />
+          <StatCard label="已分配份数" value={String(myReview.assigned)} hint="含已批完的部分" />
+        </StatCardRow>
+      )}
+
       <section>
-        <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">工作模块</h2><span className="text-xs text-muted-foreground">快速进入常用功能</span></div>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">工作模块</h2><span className="text-xs text-muted-foreground">快速进入常用功能</span></div>        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {moduleCards.map(({ id, icon: Icon, label, desc }) => <Card key={id} interactive onClick={() => onNavigate(id)}><CardContent className="flex items-start gap-4 p-5"><Icon className="size-6 text-primary" /><div><CardTitle className="text-base">{label}</CardTitle><CardDescription className="mt-1">{desc}</CardDescription></div></CardContent></Card>)}
           {isAdmin && <Card interactive onClick={() => onNavigate("account")}><CardContent className="flex items-start gap-4 p-5"><Users className="size-6 text-primary" /><div><CardTitle className="text-base">账号管理</CardTitle><CardDescription className="mt-1">管理师生账号</CardDescription></div></CardContent></Card>}
           {isAdmin && <Card interactive onClick={() => onNavigate("global-settings")}><CardContent className="flex items-start gap-4 p-5"><BookOpen className="size-6 text-secondary-foreground" /><div><CardTitle className="text-base">全局设置</CardTitle><CardDescription className="mt-1">系统级默认值与策略</CardDescription></div></CardContent></Card>}
