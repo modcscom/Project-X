@@ -240,8 +240,11 @@ function parseShowOriginalPaperFlag(body: unknown): number | null {
 
 function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: "A4" | "A3"): StudentInfoSettings {
   const legacyFields = Array.isArray(info?.fields) ? info!.fields : [];
+  // 涂号位数与考号格数本来就是同一位数（涂的就是考号）。以 examNumberDigits 为准，
+  // studentNumberDigits 只做兼容别名，读取时强制同值，避免老卡两个数不一致。
+  const digits = clampInt(info?.examNumberDigits, 1, 16, clampInt(info?.studentNumberDigits, 1, 16, 9));
   const base = {
-    studentNumberDigits: clampInt(info?.studentNumberDigits, 1, 16, DEFAULT_STUDENT_INFO.studentNumberDigits),
+    studentNumberDigits: digits,
     showSchool: info?.showSchool ?? false,
     showName: info?.showName ?? legacyFields.includes("姓名"),
     showClass: info?.showClass ?? legacyFields.includes("班级"),
@@ -255,7 +258,7 @@ function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: 
       : DEFAULT_STUDENT_INFO.notesText,
     // 考号按格显示（默认按格，格数 1~16）与条码粘贴区
     examNumberStyle: (info?.examNumberStyle === "line" ? "line" : "boxes") as "boxes" | "line",
-    examNumberDigits: clampInt(info?.examNumberDigits, 1, 16, 9),
+    examNumberDigits: digits,
     barcodeEnabled: info?.barcodeEnabled === true,
     barcodeLabel: typeof info?.barcodeLabel === "string" ? info.barcodeLabel.slice(0, 20) : undefined,
     barcodeWidthMm: clampNumber(info?.barcodeWidthMm, 16, 90, 42),

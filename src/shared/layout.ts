@@ -329,7 +329,8 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
       const seatLabelX = MARGIN_X + (shareRow ? (examNumberBoxes ? 42.5 : 34) : 31);
       const boxesX = shareRow
         ? MARGIN_X + (examNumberBoxes ? 51.5 : 45)
-        : MARGIN_X + 18 + 12.5;
+        // 座位号换行独占一行时，两格紧跟「座位号：」文字后面（约 19mm 处），不再居中摆放
+        : MARGIN_X + 19;
       if (shareRow) row.lineX2 = MARGIN_X + (examNumberBoxes ? 41 : 32);
       else row.lineX2 = row.lineX1;
       row.seatLabel = { text: shareRow ? "座号：" : "", x: seatLabelX, y: labelY };

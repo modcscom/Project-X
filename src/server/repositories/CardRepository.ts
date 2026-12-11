@@ -50,17 +50,16 @@ function normalizeOptionLayout(value: unknown): ObjectiveOptionLayout {
 }
 
 /**
- * 题块顺序是整卡级的：客观题和主观题虽然分表存储，`sort_order` 必须在两表之间连续唯一。
- * 新写入按 bodyBlocks 的 JSON 顺序编号；历史行全部为 0（或按类型各自编号）时保留旧的
- * 「先客观后主观」顺序，避免升级后无端重排存量答题卡。
+ * 题块顺序是整卡级的：客观题和主观题虽然分表存储，`sort_order` 必须在两表之间唯一。
+ * 新写入按 bodyBlocks 的 JSON 顺序编号（0..n-1）；历史行按类型各自编号（序号会重复）时
+ * 保留旧的「先客观后主观」顺序，避免升级后无端重排存量答题卡。
+ * 只要序号在全表内唯一（哪怕不是 0..n-1 连续，比如人工改过某个块的序号），就按序号排。
  */
 function orderBlocksByCardSequence(entries: Array<{ sortOrder: number; block: any }>): any[] {
   if (entries.length < 2) return entries.map((entry) => entry.block);
   const orders = entries.map((entry) => entry.sortOrder);
-  const isCardWideSequence = new Set(orders).size === entries.length
-    && Math.min(...orders) === 0
-    && Math.max(...orders) === entries.length - 1;
-  if (!isCardWideSequence) return entries.map((entry) => entry.block);
+  const isUniqueSequence = new Set(orders).size === entries.length;
+  if (!isUniqueSequence) return entries.map((entry) => entry.block);
   return [...entries].sort((a, b) => a.sortOrder - b.sortOrder).map((entry) => entry.block);
 }
 

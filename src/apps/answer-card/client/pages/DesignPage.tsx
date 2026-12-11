@@ -543,6 +543,10 @@ function BasicInfoPanel({
   card: NonNullable<ReturnType<typeof useWorkspace>["card"]>;
   updateCard: ReturnType<typeof useWorkspace>["updateCard"];
 }) {
+  // 涂号填涂区是否启用（markMode 优先，未定义时按旧开关推断）
+  const fillOn =
+    card.studentInfo.markMode === "fill" ||
+    (card.studentInfo.markMode === undefined && card.studentInfo.showStudentNumber !== false);
   return (
     <Panel className="shrink-0">
       <div className="border-b border-border-subtle px-3 py-2.5 text-sm font-semibold text-foreground">基本信息</div>
@@ -650,18 +654,8 @@ function BasicInfoPanel({
               </SelectContent>
             </Select>
           </Field>
-          {(card.studentInfo.markMode === "fill" ||
-            (card.studentInfo.markMode === undefined && card.studentInfo.showStudentNumber !== false)) && (
-            <Field label="涂号位数">
-              <Input
-                type="number"
-                min={1}
-                max={16}
-                value={card.studentInfo.studentNumberDigits}
-                onChange={(e) => updateCard((d) => void (d.studentInfo.studentNumberDigits = Number(e.target.value)))}
-              />
-            </Field>
-          )}
+          {/* 涂号区的位数与「考号格数」是同一个数（涂的就是考号），这里不再单独放一个输入框，
+              只保留下面的「考号格数」，改动时同步回 studentNumberDigits 兼容老字段。 */}
           {(card.studentInfo.markMode === "barcode" || card.studentInfo.barcodeEnabled === true) && (
             <div className="grid grid-cols-2 gap-2">
               <Field label="条码提示文字">
@@ -691,28 +685,35 @@ function BasicInfoPanel({
               </Field>
             </div>
           )}
-          {card.studentInfo.showExamNumber === true && (
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              <Field label="考号显示">
-                <Select
-                  value={card.studentInfo.examNumberStyle ?? "boxes"}
-                  onValueChange={(value) => updateCard((d) => void (d.studentInfo.examNumberStyle = value as "boxes" | "line"))}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="boxes">按格显示</SelectItem>
-                    <SelectItem value="line">整条横线</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label="考号格数">
+          {(card.studentInfo.showExamNumber === true || fillOn) && (
+            <div className={`mt-1 grid gap-2 ${card.studentInfo.showExamNumber === true ? "grid-cols-2" : "grid-cols-1"}`}>
+              {card.studentInfo.showExamNumber === true && (
+                <Field label="考号显示">
+                  <Select
+                    value={card.studentInfo.examNumberStyle ?? "boxes"}
+                    onValueChange={(value) => updateCard((d) => void (d.studentInfo.examNumberStyle = value as "boxes" | "line"))}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="boxes">按格显示</SelectItem>
+                      <SelectItem value="line">整条横线</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field label={card.studentInfo.showExamNumber === true ? "考号格数（＝涂号位数）" : "考号格数 / 涂号位数"}>
                 <Input
                   type="number"
                   min={1}
                   max={16}
-                  disabled={(card.studentInfo.examNumberStyle ?? "boxes") === "line"}
+                  disabled={card.studentInfo.showExamNumber === true && (card.studentInfo.examNumberStyle ?? "boxes") === "line"}
                   value={card.studentInfo.examNumberDigits ?? 9}
-                  onChange={(e) => updateCard((d) => void (d.studentInfo.examNumberDigits = Number(e.target.value) || 9))}
+                  onChange={(e) => updateCard((d) => {
+                    const digits = Math.max(1, Math.min(16, Number(e.target.value) || 9));
+                    d.studentInfo.examNumberDigits = digits;
+                    // 涂号区行数跟考号格数走，老字段一起改，别的读取点不会各说各话
+                    d.studentInfo.studentNumberDigits = digits;
+                  })}
                 />
               </Field>
             </div>
