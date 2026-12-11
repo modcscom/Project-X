@@ -241,7 +241,7 @@ function parseShowOriginalPaperFlag(body: unknown): number | null {
 function normalizeStudentInfo(info: StudentInfoSettings | undefined, paperSize: "A4" | "A3"): StudentInfoSettings {
   const legacyFields = Array.isArray(info?.fields) ? info!.fields : [];
   const base = {
-    studentNumberDigits: clampInt(info?.studentNumberDigits, 1, 12, DEFAULT_STUDENT_INFO.studentNumberDigits),
+    studentNumberDigits: clampInt(info?.studentNumberDigits, 1, 16, DEFAULT_STUDENT_INFO.studentNumberDigits),
     showSchool: info?.showSchool ?? false,
     showName: info?.showName ?? legacyFields.includes("姓名"),
     showClass: info?.showClass ?? legacyFields.includes("班级"),
@@ -3531,3 +3531,4 @@ export async function startServer(port = Number(process.env.PORT ?? 5174)): Prom
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await startServer();
 }
+

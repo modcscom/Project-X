@@ -656,7 +656,7 @@ function BasicInfoPanel({
               <Input
                 type="number"
                 min={1}
-                max={12}
+                max={16}
                 value={card.studentInfo.studentNumberDigits}
                 onChange={(e) => updateCard((d) => void (d.studentInfo.studentNumberDigits = Number(e.target.value)))}
               />
@@ -768,3 +768,4 @@ function BlockListPanel({
     </Panel>
   );
 }
+

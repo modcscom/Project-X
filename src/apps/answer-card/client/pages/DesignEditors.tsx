@@ -1757,29 +1757,22 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
         <g>
           <line
             x1={separatorX}
-            y1={area.digitLabelRect.y}
+            y1={rowTops[0] ?? area.digitRect.y + 7}
             x2={separatorX}
-            y2={area.digitLabelRect.y + area.digitLabelRect.height}
+            y2={area.digitRect.y + area.digitRect.height}
             stroke="#333"
             strokeWidth="0.2"
           />
-          {[..."考号"].map((char, index, arr) => {
-            const step = Math.min(5.6, Math.max(3.6, (area.digitLabelRect!.height - 2) / arr.length));
-            const top = area.digitLabelRect!.y + (area.digitLabelRect!.height - step * arr.length) / 2 + index * step;
-            return (
-              <text
-                key={`digit_label_${index}`}
-                x={area.digitLabelRect!.x + area.digitLabelRect!.width / 2}
-                y={top + step / 2}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize={2.7}
-                fill="#1a1a1a"
-              >
-                {char}
-              </text>
-            );
-          })}
+          <text
+            x={area.digitLabelRect.x + area.digitLabelRect.width / 2}
+            y={area.digitLabelRect.y + area.digitLabelRect.height / 2}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontSize={2.6}
+            fill="#1a1a1a"
+          >
+            考号
+          </text>
         </g>
       )}
       {area.fieldRows.map((row) => (

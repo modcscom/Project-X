@@ -191,7 +191,8 @@ function wrapNotesLines(text: string, innerWidthMm: number, sizePt = 8): string[
 function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): StudentAreaLayout {
   const info = card.studentInfo;
   const rowCount = Math.max(1, info.studentNumberDigits);
-  const rowH = 4.8;
+  // 涂号位数多时（10 位以上）压低行高，避免信息栏占掉半页
+  const rowH = rowCount > 10 ? 4.0 : 4.8;
   // 身份信息载体：fill=涂考号 / barcode=条码粘贴处 / none=都不显示。
   // 涂号区与条码区互斥（贴条码就不再印涂号格）。
   // 未定义 markMode 时按旧开关推断：条码开关优先，其次 showStudentNumber（默认显示涂号）。
@@ -222,12 +223,14 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     { label: "班级", flag: info.showClass !== false },
     { label: "考号", flag: showExamNumber }
   ];
-  // 座位号只有 2 位数字：有考号行时跟在考号同一行右侧画两个小方格，没有考号才自己占一行
-  if (showSeat && !showExamNumber) textFields.push({ label: "座位号", flag: true });
-  const enabledFields = textFields.filter((field) => field.flag);
   // 考号（准考证号）按格显示：默认按格，格数可调（1~16，默认 9 格）
   const examNumberBoxes = info.examNumberStyle !== "line";
   const examNumberDigits = Math.max(1, Math.min(16, Math.round(Number(info.examNumberDigits) || 9)));
+  // 座位号只有 2 位数字：考号格不超过 5 格时并到考号同一行右侧，
+  // 考号格一多（>5）一行放不下，座位号自动换行单独占一行。
+  const seatShareExamRow = showSeat && showExamNumber && examNumberBoxes && examNumberDigits <= 5;
+  if (showSeat && !seatShareExamRow) textFields.push({ label: "座位号", flag: true });
+  const enabledFields = textFields.filter((field) => field.flag);
   // 学生信息行：行距 7.5mm（原 12mm 时 4 行要 50mm 以上，一行题都没地方排）
   const STUDENT_ROW_GAP = 7.5;
   const STUDENT_LABEL_INSET = 5.6;
@@ -303,8 +306,9 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
       lineX2: MARGIN_X + infoWidth - 9,
       lineY
     };
-    // 座位号方格：贴在考号行下划线右侧（考号线缩短、右侧写「座号：」），或独立成行跟在标签后
-    if ((field.label === "考号" && showSeat) || field.label === "座位号") {
+    // 座位号方格：考号格不超过 5 格时贴在考号行右侧（考号线缩短、右侧写「座号：」），
+    // 否则座位号已单独成行，这里只画两格跟在标签后
+    if (seatShareExamRow ? field.label === "考号" : field.label === "座位号") {
       const shareRow = field.label === "考号";
       // 考号按格时格子会往右占，座号标签跟着右移到格子后面，避免压字；
       // 9pt「座号：」约 9.5mm 宽，两格 11.6mm，信息栏内宽 66mm 刚好收在框内。
@@ -321,7 +325,8 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     // 考号按格显示：占标签后到座号/框右缘之间的空间，格数可调
     if (field.label === "考号" && examNumberBoxes) {
       const startX = MARGIN_X + 18;
-      const endX = showSeat ? MARGIN_X + 41 : MARGIN_X + infoWidth - 9;
+      // 座号并排时把右侧 41mm 之后留给「座号：」+两格；座位号换行后考号格可用满整行
+      const endX = seatShareExamRow ? MARGIN_X + 41 : MARGIN_X + infoWidth - 9;
       const gapX = 0.35;
       const boxW = Math.max(1.8, Math.min(5.2, (endX - startX - gapX * (examNumberDigits - 1)) / examNumberDigits));
       row.lineX1 = row.lineX2 = startX;
@@ -394,12 +399,9 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
     digitCells,
     ...(digitCells.length > 0
       ? {
-          digitLabelRect: rect(
-            digitRect.x,
-            digitRect.y + DIGIT_GRID_TOP,
-            DIGIT_LABEL_W,
-            Math.max(6, areaHeight - DIGIT_GRID_TOP)
-          )
+          // 「考号」标签放在最左一列空白格的上方（与「填涂号区」标题同一行），
+          // 那一列的格子保留，留给学生手写考号
+          digitLabelRect: rect(digitRect.x + 0.4, digitRect.y + 1.3, DIGIT_LABEL_W, 4.8)
         }
       : {}),
     ...(barcodeRect

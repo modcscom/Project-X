@@ -262,16 +262,10 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   drawRect(doc, digitRect, { stroke: "#333", lineWidth: 0.25 });
   drawCenteredText(doc, "填涂号区", digitRect.x, digitRect.y + 2, digitRect.width, 10);
 
-  // 左侧第一列竖排「考号」：这一列原来是空的，现在用来标是谁的涂号格
+  // 最左一列上方标「考号」：该列格子保留，学生在这里手写考号
   const labelColW = digitLabelRect?.width ?? 8.3;
   if (digitLabelRect) {
-    const chars = [..."考号"];
-    const step = Math.min(5.6, Math.max(3.6, (digitLabelRect.height - 2) / chars.length));
-    let textY = digitLabelRect.y + (digitLabelRect.height - step * chars.length) / 2;
-    chars.forEach((char) => {
-      drawCenteredText(doc, char, digitLabelRect.x, textY + 1.1, digitLabelRect.width, 9);
-      textY += step;
-    });
+    drawCenteredText(doc, "考号", digitLabelRect.x, digitLabelRect.y + 0.9, digitLabelRect.width, 8);
   }
 
   // 行分隔线按学号格的实际 y 画（学号行在框内垂直居中后不能再写死 7 + n*4.8）
