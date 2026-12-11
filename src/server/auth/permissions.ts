@@ -25,6 +25,8 @@ export const PERMISSIONS = {
   SCORE_EDIT: "score:edit",
   // 扫描端上传（v81）：负责扫描录入的账号需要，不涉及改卡
   SCAN_UPLOAD: "scan:upload",
+  // 扫描原卷与异常卷管理（v83）：管理员或单独授权，普通阅卷教师默认不可见
+  SCAN_MANAGE: "scan:manage",
   // 网上阅卷（v81）
   REVIEW_READ: "review:read",
   REVIEW_GRADE: "review:grade",

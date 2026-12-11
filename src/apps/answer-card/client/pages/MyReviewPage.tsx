@@ -4,7 +4,8 @@
 //  · 教师登录后第一屏是「我该批什么」，而不是答题卡设计器；
 //  · 按「题块 × 教师」看批阅进度，教师看自己 + 全场总量，组长/管理员看教师明细；
 //  · 支持回评：打开已批完的卷子，看原分、重打、写理由，后台留痕。
-import { ClipboardCheck, History, RefreshCw, Search, Undo2 } from "lucide-react";
+import { ClipboardCheck, FileScan, History, RefreshCw, Search, Undo2 } from "lucide-react";
+import { ScanPaperManager } from "./ScanPaperManager";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchJson } from "../auth/api";
 import { useWorkspace } from "../WorkspaceContext";
@@ -45,12 +46,13 @@ import {
   notify,
 } from "../components/ui/v2";
 
-type TabKey = "todo" | "progress" | "recheck";
+type TabKey = "todo" | "progress" | "recheck" | "papers";
 
 const TAB_ITEMS = [
   { value: "todo" as TabKey, label: "我的待阅", icon: <ClipboardCheck /> },
   { value: "progress" as TabKey, label: "批阅进度", icon: <History /> },
   { value: "recheck" as TabKey, label: "回评复核", icon: <Undo2 /> },
+  { value: "papers" as TabKey, label: "扫描与异常", icon: <FileScan /> },
 ];
 
 interface MyExamRow { examId: number; totalCount: number; pendingCount: number }
@@ -237,7 +239,7 @@ export function MyReviewPage() {
         <StatCard label="参与考试" value={String(myExams.length)} hint="有阅卷分工的考试数" />
       </StatCardRow>
 
-      <SegmentedControl items={TAB_ITEMS} value={tab} onValueChange={(value: TabKey) => setTab(value)} />
+      <SegmentedControl items={TAB_ITEMS.filter(item => item.value !== "papers" || hasPermission("scan:manage"))} value={tab} onValueChange={(value: TabKey) => setTab(value)} />
 
       {tab !== "todo" && (
         <div className="flex flex-wrap items-center gap-3">
@@ -438,6 +440,10 @@ export function MyReviewPage() {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {tab === "papers" && selectedExam && hasPermission("scan:manage") && (
+        <ScanPaperManager examId={selectedExam} examName={exams.find(exam => exam.id === selectedExam)?.name ?? `考试 ${selectedExam}`} />
       )}
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }}>

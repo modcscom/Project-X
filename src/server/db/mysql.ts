@@ -1371,6 +1371,20 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ] });
 
+  // v83: 异常卷登记与处理记录（与 SQLite 对齐）。
+  mariadbMigrations.push({ version: 83, name: "exam-paper-issues", sqls: [
+    `CREATE TABLE IF NOT EXISTS exam_paper_issues (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      exam_id INT NOT NULL, student_id INT NOT NULL,
+      issue_type VARCHAR(32) NOT NULL, note TEXT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'open', created_by INT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      resolved_by INT NULL, resolved_at DATETIME NULL, resolution TEXT NULL,
+      UNIQUE KEY uk_exam_paper_issue (exam_id, student_id),
+      INDEX idx_exam_paper_issues_exam (exam_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

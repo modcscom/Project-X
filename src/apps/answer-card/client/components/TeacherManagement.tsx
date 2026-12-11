@@ -442,7 +442,8 @@ export function TeacherManagement() {
                     { value: "card:write", label: "可设计/修改答题卡", hint: "进入答题卡设计器、复制与存模板" },
                     { value: "exam:write", label: "可管理考试", hint: "建考、改名单、发布成绩" },
                     { value: "score:edit", label: "可人工改分", hint: "补录、改分、删分" },
-                    { value: "review:assign", label: "阅卷组长", hint: "分配题块、查看他人进度、回评他人卷" }
+                    { value: "review:assign", label: "阅卷组长", hint: "分配题块、查看他人进度、回评他人卷" },
+                    { value: "scan:manage", label: "扫描与异常卷管理", hint: "查看扫描原图、登记异常、批量释放/退回未批卷" }
                   ].map((perm) => {
                     const checked = extraPerms.includes(perm.value);
                     return (

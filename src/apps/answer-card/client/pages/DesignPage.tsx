@@ -8,6 +8,8 @@ import {
   FileDown,
   FileUp,
   ListPlus,
+  LayoutGrid,
+  List,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
@@ -86,6 +88,17 @@ export function DesignPage() {
   } = useWorkspace();
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; cardId: string } | null>(null);
+  const [galleryMode, setGalleryMode] = useState<"grid" | "list">(() => localStorage.getItem("answer-card-gallery-mode") === "list" ? "list" : "grid");
+  const [selectedCardIds, setSelectedCardIds] = useState<Set<string>>(new Set());
+  const [batchRunning, setBatchRunning] = useState(false);
+  const switchGalleryMode = (mode: "grid" | "list") => {
+    setGalleryMode(mode);
+    localStorage.setItem("answer-card-gallery-mode", mode);
+  };
+  useEffect(() => {
+    const ids = new Set(cards.map(c => c.id));
+    setSelectedCardIds(previous => new Set([...previous].filter(id => ids.has(id))));
+  }, [cards]);
 
   const selectedBlock = card ? (card.bodyBlocks.find((b) => b.id === selectedBlockId) ?? null) : null;
 
@@ -224,7 +237,46 @@ export function DesignPage() {
     const draftCards = cards.filter((c) => !c.isTemplate);
     const templateCards = cards.filter((c) => c.isTemplate);
     const ctxCard = ctxMenu ? cards.find((c) => c.id === ctxMenu.cardId) ?? null : null;
+    const toggleSelected = (id: string) => setSelectedCardIds(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+    const runBatch = async (action: "copy" | "delete" | "template") => {
+      if (!canDesign || selectedCardIds.size === 0) return;
+      if (action === "delete" && !confirm(`确定删除选中的 ${selectedCardIds.size} 张答题卡？已绑定考试的答题卡会被服务端拒绝删除。`)) return;
+      setBatchRunning(true);
+      let succeeded = 0;
+      const errors: string[] = [];
+      for (const id of selectedCardIds) {
+        try {
+          if (action === "delete") {
+            const ok = await deleteCard(id);
+            if (!ok) throw new Error("删除失败");
+          } else {
+            await fetchJson(`/api/cards/${id}/${action === "copy" ? "copy" : "template"}`, {
+              method: action === "copy" ? "POST" : "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(action === "copy" ? {} : { isTemplate: true }),
+            });
+          }
+          succeeded++;
+        } catch (err) {
+          errors.push(`${cards.find(c => c.id === id)?.title ?? id}：${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      await refreshCards();
+      setSelectedCardIds(new Set());
+      setBatchRunning(false);
+      alert(`已完成 ${succeeded} 张${errors.length ? `，失败 ${errors.length} 张\n${errors.join("\n")}` : ""}`);
+    };
     const renderCardTile = (c: (typeof cards)[number]) => (
+      <div key={c.id} className="relative">
+        {canDesign && (
+          <input type="checkbox" aria-label={`选择${c.title}`} checked={selectedCardIds.has(c.id)}
+            onChange={() => toggleSelected(c.id)} onClick={e => e.stopPropagation()}
+            className="absolute left-2 top-2 z-10 h-4 w-4 cursor-pointer accent-primary" />
+        )}
       <Card
         key={c.id}
         interactive
@@ -249,6 +301,19 @@ export function DesignPage() {
           </CardDescription>
         </div>
       </Card>
+      </div>
+    );
+    const renderCardRow = (c: (typeof cards)[number]) => (
+      <tr key={c.id} className="border-b border-border-subtle hover:bg-secondary/50">
+        {canDesign && <td className="w-10 px-3 py-2"><input type="checkbox" aria-label={`选择${c.title}`} checked={selectedCardIds.has(c.id)} onChange={() => toggleSelected(c.id)} className="h-4 w-4 accent-primary" /></td>}
+        <td className="cursor-pointer px-3 py-2 text-sm font-medium" onClick={() => void enterEditor(c.id)}>{c.title}{c.isTemplate && <span className="ml-2 rounded bg-accent px-1 py-0.5 text-[10px]">模板</span>}</td>
+        <td className="px-3 py-2 text-sm text-muted-foreground">{c.subjectLabel || "未设科目"}</td>
+        <td className="px-3 py-2 text-sm text-muted-foreground">{formatDate(c.examDate)}</td>
+        <td className="px-3 py-2 text-right text-sm">
+          <button type="button" className="mr-3 text-primary hover:underline" onClick={() => void enterEditor(c.id)}>打开</button>
+          {canDesign && <button type="button" className="text-muted-foreground hover:text-foreground" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setCtxMenu({ x: r.left, y: r.bottom, cardId: c.id }); }}><MoreHorizontal size={17} /></button>}
+        </td>
+      </tr>
     );
     return (
       <div className="flex h-full flex-col overflow-auto p-6 pt-8">
@@ -264,7 +329,27 @@ export function DesignPage() {
             }
           />
         ) : (
-          <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-card px-3 py-2">
+              <div className="flex items-center gap-2 text-sm">
+                {canDesign && <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={selectedCardIds.size === cards.length && cards.length > 0} onChange={() => setSelectedCardIds(selectedCardIds.size === cards.length ? new Set() : new Set(cards.map(c => c.id)))} className="h-4 w-4 accent-primary" />全选</label>}
+                <span className="text-muted-foreground">共 {cards.length} 张{selectedCardIds.size > 0 && `，已选 ${selectedCardIds.size} 张`}</span>
+                {canDesign && selectedCardIds.size > 0 && <div className="ml-2 flex gap-2">
+                  <Button size="sm" variant="secondary" disabled={batchRunning} onClick={() => void runBatch("copy")}>批量复制</Button>
+                  <Button size="sm" variant="secondary" disabled={batchRunning} onClick={() => void runBatch("template")}>设为模板</Button>
+                  <Button size="sm" variant="secondary" disabled={batchRunning} onClick={() => void runBatch("delete")} className="text-destructive-fg">批量删除</Button>
+                </div>}
+              </div>
+              <div className="flex rounded-md border border-border-subtle p-0.5">
+                <button type="button" title="卡片模式" onClick={() => switchGalleryMode("grid")} className={cn("rounded p-1.5", galleryMode === "grid" ? "bg-primary text-primary-foreground" : "text-muted-foreground")}><LayoutGrid size={17} /></button>
+                <button type="button" title="列表模式" onClick={() => switchGalleryMode("list")} className={cn("rounded p-1.5", galleryMode === "list" ? "bg-primary text-primary-foreground" : "text-muted-foreground")}><List size={17} /></button>
+              </div>
+            </div>
+            {galleryMode === "list" ? (
+              <div className="overflow-x-auto rounded-lg border border-border-subtle bg-card">
+                <table className="w-full border-collapse text-left"><thead className="bg-secondary/60 text-xs text-muted-foreground"><tr>{canDesign && <th className="w-10 px-3 py-2"></th>}<th className="px-3 py-2">答题卡名称</th><th className="px-3 py-2">科目</th><th className="px-3 py-2">考试日期</th><th className="px-3 py-2 text-right">操作</th></tr></thead><tbody>{cards.map(renderCardRow)}</tbody></table>
+              </div>
+            ) : <div className="flex flex-col gap-8">
             <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(228px,1fr))] items-stretch gap-4">
               {draftCards.map(renderCardTile)}
               <button
@@ -295,6 +380,7 @@ export function DesignPage() {
                 </div>
               </div>
             )}
+            </div>}
           </div>
         )}
 

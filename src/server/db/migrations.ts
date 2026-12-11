@@ -1563,6 +1563,27 @@ MIGRATIONS.push({ version: 82, name: "review-rechecks", up(db) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_review_rechecks_exam ON review_rechecks (exam_id, block_id)");
 } });
 
+// v83：扫描/阅卷异常卷处理记录。只记录问题与处理状态，不擅自删原卷或覆盖成绩。
+MIGRATIONS.push({ version: 83, name: "exam-paper-issues", up(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS exam_paper_issues (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id     INTEGER NOT NULL,
+      student_id  INTEGER NOT NULL,
+      issue_type  TEXT NOT NULL,
+      note        TEXT,
+      status      TEXT NOT NULL DEFAULT 'open',
+      created_by  INTEGER,
+      created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+      resolved_by INTEGER,
+      resolved_at DATETIME,
+      resolution  TEXT,
+      UNIQUE(exam_id, student_id)
+    );
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_exam_paper_issues_exam ON exam_paper_issues (exam_id, status)");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

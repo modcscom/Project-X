@@ -317,5 +317,135 @@ router.get("/exams/:examId/trace", requireExamAccess, async (req, res, next) => 
   }
 });
 
+/** v83：扫描原卷、异常卷与未批完试卷管理。默认管理员，教师须单独授予 scan:manage。 */
+const scanManage = requirePermission(PERMISSIONS.SCAN_MANAGE);
+router.use("/exams/:examId/papers", scanManage, requireExamAccess);
+
+function validStudentIds(body: unknown): number[] {
+  const raw = (body as { studentIds?: unknown })?.studentIds;
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 1000);
+}
+
+router.get("/exams/:examId/papers", async (req, res, next) => {
+  try {
+    const db = getMysqlDb();
+    const examId = Number(req.params.examId);
+    const exam = await db.get<{ id: number; card_id: string }>("SELECT id, card_id FROM exams WHERE id = ?", examId);
+    if (!exam) { res.status(404).json({ message: "考试不存在" }); return; }
+    const [students, submissions, crops, issues] = await Promise.all([
+      db.all<any>(`SELECT ep.student_id, u.name, u.student_number,
+        COALESCE(GROUP_CONCAT(DISTINCT c.name), '') AS class_name
+        FROM exam_participants ep JOIN users u ON u.id = ep.student_id
+        LEFT JOIN exam_class_memberships ecm ON ecm.exam_id = ep.exam_id AND ecm.student_id = ep.student_id
+        LEFT JOIN classes c ON c.id = ecm.class_id
+        WHERE ep.exam_id = ? GROUP BY ep.student_id, u.name, u.student_number ORDER BY u.student_number`, examId),
+      db.all<any>("SELECT session_id, group_id, student_number, state, pages_json, result_json FROM scanner_submissions WHERE exam_id = ? AND state NOT IN ('superseded','discarded')", examId),
+      db.all<any>("SELECT student_id, status, COUNT(*) AS count FROM answer_block_crops WHERE exam_id = ? GROUP BY student_id, status", examId),
+      db.all<any>("SELECT * FROM exam_paper_issues WHERE exam_id = ?", examId),
+    ]);
+    const submissionMap = new Map<string, any[]>();
+    for (const row of submissions) {
+      const list = submissionMap.get(String(row.student_number)) ?? [];
+      list.push(row); submissionMap.set(String(row.student_number), list);
+    }
+    const cropMap = new Map<number, { total: number; reviewed: number }>();
+    for (const row of crops) {
+      const sid = Number(row.student_id);
+      const value = cropMap.get(sid) ?? { total: 0, reviewed: 0 };
+      value.total += Number(row.count);
+      if (String(row.status) === "reviewed") value.reviewed += Number(row.count);
+      cropMap.set(sid, value);
+    }
+    const issueMap = new Map(issues.map((row: any) => [Number(row.student_id), row]));
+    const recordIds = submissions.flatMap((row: any) => {
+      try { return (JSON.parse(row.pages_json || "[]") as any[]).map(p => String(p.recordId)); } catch { return []; }
+    });
+    const records = recordIds.length ? await db.all<any>(
+      `SELECT id, ocr_status, ocr_error, page_num, side FROM twain_scan_records WHERE id IN (${recordIds.map(() => "?").join(",")})`, ...recordIds) : [];
+    const recordMap = new Map(records.map((r: any) => [String(r.id), r]));
+    const papers = students.map((student: any) => {
+      const own = submissionMap.get(String(student.student_number)) ?? [];
+      const pages: any[] = [];
+      let reviewFlags = 0;
+      for (const submission of own) {
+        try {
+          const result = JSON.parse(submission.result_json || "{}");
+          reviewFlags += Number(result.needsReviewCount || 0);
+        } catch { /* 原图仍可查看 */ }
+        try {
+          for (const page of JSON.parse(submission.pages_json || "[]") as any[]) {
+            const record = recordMap.get(String(page.recordId));
+            pages.push({ recordId: String(page.recordId), pageNum: Number(page.pageNum || 1), side: page.side === "back" ? "back" : "front",
+              layoutPage: Number(page.layoutPage || page.pageNum || 1), ocrStatus: record?.ocr_status ?? "unknown", error: record?.ocr_error ?? null,
+              imageUrl: `/api/scanner/upload/records/${encodeURIComponent(String(page.recordId))}/image` });
+          }
+        } catch { /* 保留该生的其它扫描页 */ }
+      }
+      pages.sort((a, b) => a.layoutPage - b.layoutPage);
+      const crop = cropMap.get(Number(student.student_id)) ?? { total: 0, reviewed: 0 };
+      const issue = issueMap.get(Number(student.student_id));
+      const abnormal = own.some(s => ["conflict", "held", "roster"].includes(String(s.state))) || pages.some(p => p.error || ["failed", "error", "pending"].includes(p.ocrStatus)) || reviewFlags > 0;
+      return { studentId: Number(student.student_id), name: student.name, studentNumber: student.student_number,
+        className: student.class_name || "未分班", scanState: pages.length ? (abnormal ? "abnormal" : "scanned") : "missing",
+        pageCount: pages.length, pages, reviewFlags, cropTotal: crop.total, reviewed: crop.reviewed,
+        pending: Math.max(0, crop.total - crop.reviewed), issue: issue ? { type: issue.issue_type, note: issue.note, status: issue.status,
+          resolution: issue.resolution, createdAt: issue.created_at, resolvedAt: issue.resolved_at } : null };
+    });
+    res.json({ ok: true, examId, papers, summary: { total: papers.length, missing: papers.filter(p => p.scanState === "missing").length,
+      abnormal: papers.filter(p => p.scanState === "abnormal" || p.issue?.status === "open").length,
+      unfinished: papers.filter(p => p.pending > 0).length, finished: papers.filter(p => p.cropTotal > 0 && p.pending === 0).length } });
+  } catch (error) { next(error); }
+});
+
+/** 批量释放/退回：只处理尚未批完的切块，绝不清空已阅成绩。 */
+router.post("/exams/:examId/papers/batch", async (req, res, next) => {
+  try {
+    const db = getMysqlDb(); const examId = Number(req.params.examId);
+    const studentIds = validStudentIds(req.body);
+    const action = String(req.body?.action ?? "");
+    if (!studentIds.length || !["release", "reset"].includes(action)) { res.status(400).json({ message: "请选择学生及有效操作" }); return; }
+    const placeholders = studentIds.map(() => "?").join(",");
+    const pending = await db.all<any>(`SELECT id FROM answer_block_crops WHERE exam_id = ? AND student_id IN (${placeholders}) AND status <> 'reviewed'`, examId, ...studentIds);
+    if (!pending.length) { res.json({ ok: true, affected: 0, message: "所选试卷没有未批完切块，已批成绩未改动" }); return; }
+    const cropIds = pending.map(row => String(row.id)); const marks = cropIds.map(() => "?").join(",");
+    await db.transaction(async tx => {
+      if (action === "release") {
+        await tx.run(`UPDATE answer_block_crops SET claimed_by = NULL, claimed_at = NULL, status = CASE WHEN status = 'claimed' THEN 'ready' ELSE status END WHERE id IN (${marks})`, ...cropIds);
+      } else {
+        await tx.run(`UPDATE answer_block_crops SET status = 'ready', claimed_by = NULL, claimed_at = NULL, reviewer_id = NULL, reviewed_at = NULL, final_score = NULL WHERE id IN (${marks})`, ...cropIds);
+        await tx.run(`DELETE FROM review_scope_scores WHERE exam_id = ? AND crop_id IN (${marks})`, examId, ...cropIds);
+      }
+    });
+    res.json({ ok: true, affected: cropIds.length });
+  } catch (error) { next(error); }
+});
+
+router.post("/exams/:examId/papers/issues", async (req, res, next) => {
+  try {
+    const db = getMysqlDb(); const examId = Number(req.params.examId); const studentIds = validStudentIds(req.body);
+    const action = String(req.body?.action ?? "mark");
+    if (!studentIds.length || !["mark", "resolve", "reopen"].includes(action)) { res.status(400).json({ message: "请选择学生及有效操作" }); return; }
+    const allowed = new Set(["scan_blur", "missing_page", "wrong_number", "recognition", "other"]);
+    const type = allowed.has(String(req.body?.issueType)) ? String(req.body.issueType) : "other";
+    const note = String(req.body?.note ?? "").trim().slice(0, 500);
+    let affected = 0;
+    await db.transaction(async tx => {
+      for (const studentId of studentIds) {
+        const old = await tx.get<any>("SELECT id FROM exam_paper_issues WHERE exam_id = ? AND student_id = ?", examId, studentId);
+        if (action === "mark") {
+          if (old) await tx.run("UPDATE exam_paper_issues SET issue_type = ?, note = ?, status = 'open', created_by = ?, created_at = CURRENT_TIMESTAMP, resolved_by = NULL, resolved_at = NULL, resolution = NULL WHERE id = ?", type, note, req.user?.id, old.id);
+          else await tx.run("INSERT INTO exam_paper_issues (exam_id, student_id, issue_type, note, status, created_by) VALUES (?, ?, ?, ?, 'open', ?)", examId, studentId, type, note, req.user?.id);
+        } else if (old) {
+          if (action === "resolve") await tx.run("UPDATE exam_paper_issues SET status = 'resolved', resolved_by = ?, resolved_at = CURRENT_TIMESTAMP, resolution = ? WHERE id = ?", req.user?.id, note || "已处理", old.id);
+          else await tx.run("UPDATE exam_paper_issues SET status = 'open', resolved_by = NULL, resolved_at = NULL, resolution = NULL WHERE id = ?", old.id);
+        } else continue;
+        affected++;
+      }
+    });
+    res.json({ ok: true, affected });
+  } catch (error) { next(error); }
+});
+
 export default router;
 

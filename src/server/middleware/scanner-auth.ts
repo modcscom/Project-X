@@ -4,12 +4,18 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import { apiKeyAuth } from "./api-key";
-import { authMiddleware, requirePermission } from "./auth";
-import { PERMISSIONS } from "../auth/permissions";
+import { authMiddleware } from "./auth";
+import { PERMISSIONS, userHasPermission } from "../auth/permissions";
 
-const gradeWrite = requirePermission(PERMISSIONS.SCAN_UPLOAD);
+/** 扫描上传员或扫描原卷管理员均可鉴权；后续考试/页级范围校验仍会执行。 */
+function scanReadOrUpload(req: Request, res: Response, next: NextFunction): void {
+  if (userHasPermission(req.user, PERMISSIONS.SCAN_UPLOAD) || userHasPermission(req.user, PERMISSIONS.SCAN_MANAGE)) {
+    next(); return;
+  }
+  res.status(403).json({ message: "权限不足：需要扫描上传或扫描原卷管理权限" });
+}
 
-/** API Key 优先；无 Key 时走 JWT + GRADE_WRITE（须已登录且有写权限） */
+/** API Key 优先；无 Key 时走 JWT + 扫描上传/原卷管理权限 */
 export async function dualAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const apiKey = req.headers["x-api-key"] as string | undefined;
   if (apiKey) {
@@ -23,7 +29,7 @@ export async function dualAuth(req: Request, res: Response, next: NextFunction):
       return;
     }
     if (res.headersSent) return;
-    gradeWrite(req, res, next);
+    scanReadOrUpload(req, res, next);
   });
 }
 
@@ -48,7 +54,7 @@ export function makeScannerAuth(enforceAuth: boolean) {
         return;
       }
       if (res.headersSent) return;
-      gradeWrite(req, res, next);
+      scanReadOrUpload(req, res, next);
     });
   };
 }
