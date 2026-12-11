@@ -1320,6 +1320,25 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE review_assignments ADD COLUMN allow_half TINYINT NULL",
   ] });
 
+  // v79: 块内分段计分记录（与 SQLite v79 对齐）。块分 = 各段分之和。
+  mariadbMigrations.push({ version: 79, name: "review-scope-scores", sqls: [
+    `CREATE TABLE IF NOT EXISTS review_scope_scores (
+      id             INT AUTO_INCREMENT PRIMARY KEY,
+      exam_id        INT NOT NULL,
+      student_id     INT NOT NULL,
+      block_id       VARCHAR(36) NOT NULL,
+      assignment_id  INT NOT NULL,
+      crop_id        VARCHAR(64) NULL,
+      question_scope TEXT NOT NULL,
+      score          DOUBLE NOT NULL,
+      max_score      DOUBLE NOT NULL,
+      reviewer_id    INT NULL,
+      created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_rss_scope (exam_id, student_id, block_id, assignment_id),
+      KEY idx_rss_exam_block (exam_id, block_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

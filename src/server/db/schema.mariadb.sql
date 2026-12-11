@@ -698,6 +698,22 @@ CREATE TABLE IF NOT EXISTS review_assignments (
 CREATE INDEX IF NOT EXISTS idx_ra_exam_block ON review_assignments(exam_id, block_id);
 CREATE INDEX IF NOT EXISTS idx_ra_teacher ON review_assignments(teacher_id);
 
+CREATE TABLE IF NOT EXISTS review_scope_scores (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    exam_id        INT NOT NULL,
+    student_id     INT NOT NULL,
+    block_id       VARCHAR(36) NOT NULL,
+    assignment_id  INT NOT NULL,
+    crop_id        VARCHAR(64) NULL,
+    question_scope TEXT NOT NULL,
+    score          DOUBLE NOT NULL,
+    max_score      DOUBLE NOT NULL,
+    reviewer_id    INT NULL,
+    created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_rss_scope (exam_id, student_id, block_id, assignment_id),
+    KEY idx_rss_exam_block (exam_id, block_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS review_sessions (
     id            INT AUTO_INCREMENT PRIMARY KEY,
     teacher_id    INT NOT NULL,

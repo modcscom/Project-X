@@ -374,7 +374,7 @@ export function ReviewAssignPage({ examId }: Props) {
                     {blockQuestions.some((q) => scopeSel.includes(q.number) && (q.score ?? 0) <= 0) && (
                       <span className="w-full rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">
                         所选小题里有在答题卡上没设分值的题目（本卡填空题分值记在首题）。
-                        按范围阅卷需要服务端支持分段计分，这一项还在做；在此之前请用「整块」分配，否则老师那边提交不了。
+                        这些题按范围阅卷时以「本范围最高分」为准，块分等于各范围分之和，请确认该范围最高分填对。
                       </span>
                     )}
                   </div>

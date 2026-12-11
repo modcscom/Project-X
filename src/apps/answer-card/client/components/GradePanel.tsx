@@ -339,7 +339,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
                 <span>整块批改（满分 {maxScore}）</span>
               )}
               {current.questionScope && current.questionScope.length > 0 && (
-                <span className="text-destructive-fg">分段计分接口尚未接通，暂不能提交，请改用整块分配</span>
+                <span>本段分数提交后计入块分，其余题由其他教师批改</span>
               )}
             </div>
           )}
@@ -460,7 +460,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
             className="mb-2 min-h-14 text-lg [touch-action:manipulation]"
             icon={<Save className="size-5" />}
             loading={saving}
-            disabled={!current || Boolean(current.reviewIssue) || (scoringMode === "per_question" && !supportsPerQuestion) || !hasEnteredScore || Boolean(current.questionScope?.length)}
+            disabled={!current || Boolean(current.reviewIssue) || (scoringMode === "per_question" && !supportsPerQuestion) || !hasEnteredScore}
             onClick={() => handleSubmit()}
           >
             {saving ? "保存中..." : "保存并下一份"}

@@ -1481,6 +1481,29 @@ MIGRATIONS.push({ version: 78, name: "review-assignment-question-scope", up(db) 
   addColumnIfMissing(db, "review_assignments", "allow_half", "INTEGER");
 } });
 
+// v79：块内分段计分。分配的批改范围各自落一条分数记录，块分 = 各段分之和
+// （分数仍写 question_scores 的范围首题，学生总分与统计链不变）。
+MIGRATIONS.push({ version: 79, name: "review-scope-scores", up(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS review_scope_scores (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id        INTEGER NOT NULL,
+      student_id     INTEGER NOT NULL,
+      block_id       TEXT NOT NULL,
+      assignment_id  INTEGER NOT NULL,
+      crop_id        TEXT,
+      question_scope TEXT NOT NULL,
+      score          REAL NOT NULL,
+      max_score      REAL NOT NULL,
+      reviewer_id    INTEGER,
+      created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(exam_id, student_id, block_id, assignment_id)
+    )
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_rss_exam_block ON review_scope_scores(exam_id, block_id)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_rss_student ON review_scope_scores(exam_id, student_id)");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

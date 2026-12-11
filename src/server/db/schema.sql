@@ -660,6 +660,24 @@ CREATE TABLE IF NOT EXISTS review_assignments (
 CREATE INDEX IF NOT EXISTS idx_ra_exam_block ON review_assignments(exam_id, block_id);
 CREATE INDEX IF NOT EXISTS idx_ra_teacher ON review_assignments(teacher_id);
 
+-- 块内分段计分：一条分配（一个批改范围）对应一条记录，块分 = 各段分之和
+CREATE TABLE IF NOT EXISTS review_scope_scores (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id        INTEGER NOT NULL,
+    student_id     INTEGER NOT NULL,
+    block_id       TEXT NOT NULL,
+    assignment_id  INTEGER NOT NULL,
+    crop_id        TEXT,
+    question_scope TEXT NOT NULL,
+    score          REAL NOT NULL,
+    max_score      REAL NOT NULL,
+    reviewer_id    INTEGER,
+    created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(exam_id, student_id, block_id, assignment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_rss_exam_block ON review_scope_scores(exam_id, block_id);
+CREATE INDEX IF NOT EXISTS idx_rss_student ON review_scope_scores(exam_id, student_id);
+
 -- 阅卷会话（断点续批）
 CREATE TABLE IF NOT EXISTS review_sessions (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -20,6 +20,7 @@ import type {
   ReviewRoundDetail
 } from "../../shared/types";
 import { objectiveQuestionDefinitions } from "../../shared/grading";
+import { getScopeOverrides } from "./ReviewScopeOverride";
 
 export class ReviewValidationError extends Error {
   constructor(message: string) {
@@ -414,6 +415,23 @@ export async function submitReviewCropScores(params: {
   const step = config.hasHalfPoint ? 0.5 : 1;
   const scoringMode: ScoringMode = config.scoringMode === "per_question" ? "per_question" : "block_total";
 
+  // ── 块内分段计分（口径：块分 = 各段分之和）──
+  // 这条分配若只覆盖块内部分小题，就不再要求覆盖整块：只校验/写入本段，
+  // 段分落到本段首题，所有分段都提交后切块才算阅完。
+  const scopeOverride = (await getScopeOverrides(params.examId, params.userId, db)).get(crop.block_id ?? "");
+  const scopeNumbers = scopeOverride?.questionScope ?? null;
+  if (scopeNumbers && scopeNumbers.length > 0) {
+    return await submitScopedCropScores(params, {
+      db,
+      crop,
+      scopeNumbers,
+      scopeMaxScore: scopeOverride?.maxScore ?? null,
+      allowHalf: scopeOverride?.allowHalf ?? null,
+      fallbackStep: step,
+      blockType
+    });
+  }
+
   // 入参校验：逐条检查 scores 的结构和数值合法性
   const seenQuestions = new Set<number>();
   for (const item of scores) {
@@ -677,6 +695,174 @@ export async function submitReviewCropScores(params: {
     assignedScoreError
   };
 }
+
+/**
+ * 块内分段计分：只校验并写入本条分配覆盖的小题范围。
+ * 口径（用户确认）：块分 = 各段分之和。
+ * - 段分写到本段首题号的 question_scores，学生总分由 recomputeStudentTotals 自然汇总；
+ * - 每段一条 review_scope_scores 记录，兼作“谁批了哪段”的状态与防重复依据；
+ * - 该块所有覆盖本学生的分段都提交后，切块才置为已阅，否则保持 pending 供下一段老师领取。
+ */
+async function submitScopedCropScores(
+  params: {
+    examId: number;
+    cropId: string;
+    scores: ReviewSubmitScoreInput[];
+    status?: string;
+    userId: number;
+    blockTotalScore?: number | null;
+    isAdmin?: boolean;
+  },
+  ctx: {
+    db: DbAdapter;
+    crop: CropRow;
+    scopeNumbers: number[];
+    scopeMaxScore: number | null;
+    allowHalf: number | null;
+    fallbackStep: number;
+    blockType: string;
+  }
+): Promise<ReviewSubmitResult> {
+  const { db, crop } = ctx;
+  const examId = params.examId;
+  const studentId = crop.student_id;
+  if (!studentId) throw new ReviewValidationError("该切块未关联学生，无法阅卷");
+
+  if (!params.isAdmin && Number(crop.claimed_by ?? 0) !== Number(params.userId)) {
+    throw new ReviewValidationError(
+      crop.claimed_by == null
+        ? "该试卷尚未领取，无法提交；请先从试卷池领取"
+        : "该试卷已被其他教师领取，无法提交；请先从试卷池领取"
+    );
+  }
+
+  const scopeSet = new Set(ctx.scopeNumbers.map((n) => Number(n)));
+  const inScope = params.scores.filter((s) => scopeSet.has(Number(s.questionNumber)));
+  if (inScope.length === 0) {
+    throw new ReviewValidationError(`本次任务只包含第 ${ctx.scopeNumbers.join("、")} 题`);
+  }
+
+  const rangeMax = Number(ctx.scopeMaxScore ?? 0);
+  if (!Number.isFinite(rangeMax) || rangeMax <= 0) {
+    throw new ReviewValidationError("本次分配没有设置范围最高分，请联系年级主任重设");
+  }
+
+  const step = ctx.allowHalf === 1 ? 0.5 : ctx.allowHalf === 0 ? 1 : ctx.fallbackStep;
+  const entered = inScope.map((item) => Number(item.score ?? 0));
+  const sameScore = entered.every((value) => Math.abs(value - entered[0]) <= 1e-9);
+  const rawTotal = params.blockTotalScore != null && params.blockTotalScore !== undefined
+    ? Number(params.blockTotalScore)
+    // 逐题界面会把同一个段分填到范围内每题，此时取该值而不是求和
+    : (sameScore ? entered[0] : entered.reduce((sum, value) => sum + value, 0));
+  if (!Number.isFinite(rawTotal) || rawTotal < -1e-9) throw new ReviewValidationError("分数无效");
+  if (rawTotal > rangeMax + 1e-6) throw new ReviewValidationError(`本范围满分 ${rangeMax} 分，不能超出`);
+  const rounded = roundScore(rawTotal);
+  if (Math.abs(rounded - rangeMax) > 1e-9 && !isOnScoreStep(rounded, step)) {
+    throw new ReviewValidationError(`分数须为 ${step} 分的整数倍，或本例满分 ${rangeMax} 分`);
+  }
+
+  const assignment = await db.get(
+    `SELECT id FROM review_assignments
+     WHERE exam_id = ? AND block_id = ? AND teacher_id = ? AND question_scope IS NOT NULL
+     ORDER BY id LIMIT 1`,
+    examId,
+    crop.block_id ?? "",
+    params.userId
+  ) as { id: number } | undefined;
+  if (!assignment) throw new ReviewValidationError("未找到本条批改范围，请刷新页面后重试");
+
+  const blockId = crop.block_id ?? "";
+  const firstQuestion = Number(ctx.scopeNumbers[0]);
+  const scoreType = ctx.blockType === "objective" ? "objective" : "subjective";
+  const now = databaseTimestamp();
+  const upsertSQL = buildUpsertSQL(db.dialect, "question_scores",
+    ["exam_id", "student_id", "question_number", "question_id", "block_id", "score", "max_score", "score_type", "manually_modified", "modified_by", "modified_at"],
+    ["exam_id", "student_id", "question_number", "score_type"],
+    ["score", "max_score", "block_id", "manually_modified", "modified_by", "modified_at"]);
+
+  let finalStatus = "pending";
+  let totalScore = rounded;
+
+  await db.transaction(async (tx) => {
+    const dup = await tx.get(
+      "SELECT id FROM review_scope_scores WHERE exam_id = ? AND student_id = ? AND block_id = ? AND assignment_id = ?",
+      examId, studentId, blockId, assignment.id
+    ) as { id: number } | undefined;
+    if (dup) throw new ReviewValidationError("该范围的分数已提交过，如需修改请联系管理员");
+
+    await tx.run(
+      `INSERT INTO review_scope_scores
+         (exam_id, student_id, block_id, assignment_id, crop_id, question_scope, score, max_score, reviewer_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      examId, studentId, blockId, assignment.id, params.cropId,
+      JSON.stringify(ctx.scopeNumbers), rounded, rangeMax, params.userId
+    );
+
+    await tx.run(upsertSQL, examId, studentId, firstQuestion, null, blockId, rounded, rangeMax, scoreType, 1, params.userId, now);
+
+    const scopes = await tx.all(
+      "SELECT id, assigned_student_ids FROM review_assignments WHERE exam_id = ? AND block_id = ? AND question_scope IS NOT NULL",
+      examId, blockId
+    ) as Array<{ id: number; assigned_student_ids: string | null }>;
+    const mine = scopes.filter((row) => {
+      const raw = row.assigned_student_ids;
+      if (!raw) return true;
+      try {
+        const list = JSON.parse(raw) as Array<number | string>;
+        return Array.isArray(list) && list.length > 0 ? list.map(Number).includes(studentId) : true;
+      } catch {
+        return true;
+      }
+    });
+    const done = await tx.all(
+      "SELECT assignment_id FROM review_scope_scores WHERE exam_id = ? AND student_id = ? AND block_id = ?",
+      examId, studentId, blockId
+    ) as Array<{ assignment_id: number }>;
+    const doneIds = new Set(done.map((row) => Number(row.assignment_id)));
+    const allDone = mine.length > 0 && mine.every((row) => doneIds.has(Number(row.id)));
+
+    finalStatus = allDone ? (params.status ?? "reviewed") : "pending";
+    await tx.run(
+      "UPDATE answer_block_crops SET claimed_by = NULL, claimed_at = NULL, status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?",
+      finalStatus, params.userId, now, params.cropId
+    );
+
+    totalScore = await recomputeStudentTotals(tx, examId, studentId);
+    await markScoreMutated(tx, examId, params.userId, "review_submit");
+  });
+
+  // 排名/赋分重算在事务外，失败时降级返回而不伪装成完全成功
+  let rankingsRecalculated = true;
+  let rankingError: string | undefined;
+  let assignedScoresRecalculated = true;
+  let assignedScoreError: string | undefined;
+  try {
+    const recalc = await recomputeExamRankings(db, examId);
+    rankingsRecalculated = recalc.rankingsRecalculated;
+    assignedScoresRecalculated = recalc.assignedScoresRecalculated;
+    assignedScoreError = recalc.assignedScoreError;
+  } catch (err) {
+    rankingsRecalculated = false;
+    assignedScoresRecalculated = false;
+    rankingError = err instanceof Error ? err.message : String(err);
+    assignedScoreError = rankingError;
+    console.error(`[Review] 分段计分后排名重算失败 exam=${examId} crop=${params.cropId}:`, err);
+  }
+
+  return {
+    ok: true,
+    cropId: params.cropId,
+    status: finalStatus,
+    totalScore,
+    reviewRound: 1,
+    finalScore: rounded,
+    rankingsRecalculated,
+    rankingError,
+    assignedScoresRecalculated,
+    assignedScoreError
+  };
+}
+
 
 /**
  * 无仲裁人时，把争议卷自动改派：
