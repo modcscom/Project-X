@@ -219,11 +219,12 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
 
   const showNotes = info.showNotes === true;
   const rawNotes = showNotes ? (info.notesText || DEFAULT_STUDENT_NOTES) : "";
-  const notesInnerW = (IS_A3 ? 48 : 66) - 14;
+  // 关闭学号填涂区时右半边全空：信息栏直接拉满整行宽，字段下划线跟着变长
+  const infoWidth = showStudentNumber ? (IS_A3 ? 48 : 66) : BODY_WIDTH;
+  const notesInnerW = infoWidth - 14;
   const notesLines = showNotes ? wrapNotesLines(rawNotes, notesInnerW) : [];
   const notesLineH = 4.2;
 
-  const infoWidth = IS_A3 ? 48 : 66;
   // 填涂号区需要 7 + rowCount*rowH（保底 29mm）；信息区按字段行数/注意事项自适应
   const digitAreaHeight = showStudentNumber ? Math.max(29, 7 + rowCount * rowH) : 0;
   const fieldRows: StudentAreaLayout["fieldRows"] = [];
@@ -640,7 +641,7 @@ function addObjectiveSegment(
   }
 
   page.blocks.push(items);
-  return y + blockHeight + 4;
+  return y + blockHeight + BLOCK_GAP_AFTER;
 }
 
 function getScoreValues(score: number): Array<number | null> {
@@ -687,6 +688,8 @@ const BLANK_ANNOTATION_LINE_HEIGHT = 3.4;
 const BLANK_ANNOTATION_GAP_Y = 1.5;
 /** 解答题块多列排版（block.columns）的列间距（mm） */
 const SUBJECTIVE_COLUMN_GAP = 4;
+/** 大题与大题之间的垂直间距（mm）：标题本来就自带上方留白，这里只留 2mm，去掉「每个大题上面一个空行」 */
+const BLOCK_GAP_AFTER = 2;
 const BLANK_IMAGE_GAP_Y = 2;
 /** 填空题「流式接排」：同一行内题与题之间的水平间隔（mm） */
 const BLANK_FLOW_ITEM_GAP_X = 6;
@@ -1527,7 +1530,7 @@ function addSubjectiveQuestion(
     ]
   });
 
-  return y + height + 4;
+  return y + height + BLOCK_GAP_AFTER;
 }
 
 function addBlankSubjectiveSegment(
@@ -1623,7 +1626,7 @@ function addBlankSubjectiveSegment(
     questions: renderQuestions
   });
 
-  return y + height + 4;
+  return y + height + BLOCK_GAP_AFTER;
 }
 
 function availableHeight(y: number): number {

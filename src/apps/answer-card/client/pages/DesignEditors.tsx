@@ -1608,16 +1608,20 @@ export function CardPreview({ card, layout, firstPageOnly = false }: { card: Ans
   );}
 
 export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pages"][number]["studentArea"]> }) {
-  const rowCount = Math.max(...area.digitCells.map((cell) => cell.digitIndex)) + 1;
+  const hasDigits = area.digitCells.length > 0;
+  const rowCount = hasDigits ? Math.max(...area.digitCells.map((cell) => cell.digitIndex)) + 1 : 0;
   const rowTops = area.digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y - 1);
   const separatorX = area.digitRect.x + 8.5;
   return (
     <g>
       <rect {...area.infoRect} fill="none" stroke="#333" strokeWidth="0.25" />
-      <rect {...area.digitRect} fill="none" stroke="#333" strokeWidth="0.25" />
-      <text x={area.digitRect.x + area.digitRect.width / 2} y={area.digitRect.y + 5.2} textAnchor="middle" fontSize={2.6} fill="#1a1a1a">
-        填涂号区
-      </text>
+      {/* 关闭学号填涂区时不再画右侧框线/「填涂号区」标题/行线，信息栏已拉满整行 */}
+      {hasDigits && <rect {...area.digitRect} fill="none" stroke="#333" strokeWidth="0.25" />}
+      {hasDigits && (
+        <text x={area.digitRect.x + area.digitRect.width / 2} y={area.digitRect.y + 5.2} textAnchor="middle" fontSize={2.6} fill="#1a1a1a">
+          填涂号区
+        </text>
+      )}
       {area.fieldRows.map((row) => (
         <g key={row.label}>
           <text x={row.labelX} y={row.labelY + 3.5} fontSize={2.6} fill="#1a1a1a">
@@ -1634,10 +1638,13 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
           ))}
         </g>
       ))}
-      {Array.from({ length: rowCount }).map((_, row) => (
-        <line key={row} x1={area.digitRect.x} y1={rowTops[row] ?? area.digitRect.y + 7} x2={area.digitRect.x + area.digitRect.width} y2={rowTops[row] ?? area.digitRect.y + 7} stroke="#999" strokeWidth="0.15" />
-      ))}
-      <line x1={separatorX} y1={rowTops[0] ?? area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
+      {hasDigits &&
+        Array.from({ length: rowCount }).map((_, row) => (
+          <line key={row} x1={area.digitRect.x} y1={rowTops[row] ?? area.digitRect.y + 7} x2={area.digitRect.x + area.digitRect.width} y2={rowTops[row] ?? area.digitRect.y + 7} stroke="#999" strokeWidth="0.15" />
+        ))}
+      {hasDigits && (
+        <line x1={separatorX} y1={rowTops[0] ?? area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
+      )}
       {area.digitCells.map((cell) => (
         <g key={`${cell.digitIndex}_${cell.digit}`}>
           <rect {...cell.rect} fill="#fff" stroke="#333" strokeWidth="0.15" />
