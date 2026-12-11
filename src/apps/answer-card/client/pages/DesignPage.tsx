@@ -25,6 +25,7 @@ import type { AnswerCard, LayoutDocument } from "../../../../shared/types";
 import { fetchJson } from "../auth/api";
 import { cn } from "../lib/utils";
 import { CardPreview, ObjectiveEditor, SubjectiveEditor } from "./DesignEditors";
+import { AnswerKeyScorePanel } from "./AnswerKeyScorePanel";
 import {
   Button,
   Card,
@@ -457,7 +458,10 @@ export function DesignPage() {
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
               {inspectorTab === "info" ? (
-                <BasicInfoPanel card={card} updateCard={updateCard} />
+                <>
+                  <BasicInfoPanel card={card} updateCard={updateCard} />
+                  <AnswerKeyScorePanel cardId={card.id} onApplied={() => loadCard(card.id)} />
+                </>
               ) : (
                 selectedBlock && (
                   <Panel className="shrink-0">

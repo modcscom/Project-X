@@ -772,9 +772,41 @@ async function submitScopedCropScores(
   if (!assignment) throw new ReviewValidationError("未找到本条批改范围，请刷新页面后重试");
 
   const blockId = crop.block_id ?? "";
-  const firstQuestion = Number(ctx.scopeNumbers[0]);
   const scoreType = ctx.blockType === "objective" ? "objective" : "subjective";
   const now = databaseTimestamp();
+
+  // 段分要落到本段每一道小题上（各题按自己的满分比例分摊），不再整段压在首题：
+  // 这样逐题明细、知识点分析、错题统计看到的都是真实的小题得分。
+  const scopeNumbers = [...new Set(ctx.scopeNumbers.map((n) => Number(n)))].sort((a, b) => a - b);
+  const maxByQuestion = new Map<number, number>();
+  if (scoreType === "objective") {
+    const rows = await db.all(
+      "SELECT question_number AS number, score FROM objective_questions WHERE block_id = ?",
+      blockId
+    ) as Array<{ number: number; score: number }>;
+    for (const row of rows) maxByQuestion.set(Number(row.number), Number(row.score ?? 0));
+  } else {
+    const rows = await db.all(
+      "SELECT number, score FROM subjective_questions WHERE block_id = ?",
+      blockId
+    ) as Array<{ number: number; score: number }>;
+    for (const row of rows) maxByQuestion.set(Number(row.number), Number(row.score ?? 0));
+  }
+  const scopeItems: ReviewSubmitScoreInput[] = scopeNumbers.map((questionNumber) => ({ questionNumber, scoreType, score: 0 }));
+  // 小题还没设分值（或部分为 0）时按本范围最高分均分，保证每题都有分可写
+  const everyQuestionScored = scopeNumbers.every((number) => (maxByQuestion.get(number) ?? 0) > 0);
+  if (!everyQuestionScored) {
+    const even = roundScore(rangeMax / Math.max(1, scopeNumbers.length));
+    for (const number of scopeNumbers) maxByQuestion.set(number, even > 0 ? even : rangeMax);
+  }
+  const perQuestionScores = splitBlockTotal(
+    rounded,
+    scopeItems,
+    maxByQuestion,
+    rangeMax,
+    step,
+    everyQuestionScored ? "proportional" : "equal"
+  );
   const upsertSQL = buildUpsertSQL(db.dialect, "question_scores",
     ["exam_id", "student_id", "question_number", "question_id", "block_id", "score", "max_score", "score_type", "manually_modified", "modified_by", "modified_at"],
     ["exam_id", "student_id", "question_number", "score_type"],
@@ -798,7 +830,15 @@ async function submitScopedCropScores(
       JSON.stringify(ctx.scopeNumbers), rounded, rangeMax, params.userId
     );
 
-    await tx.run(upsertSQL, examId, studentId, firstQuestion, null, blockId, rounded, rangeMax, scoreType, 1, params.userId, now);
+    // 逐题写分：题号用本题真实题号，满分用本题卷面分值
+    for (const questionNumber of scopeNumbers) {
+      const score = perQuestionScores.get(questionNumber) ?? 0;
+      await tx.run(
+        upsertSQL,
+        examId, studentId, questionNumber, null, blockId,
+        score, maxByQuestion.get(questionNumber) ?? 0, scoreType, 1, params.userId, now
+      );
+    }
 
     const scopes = await tx.all(
       "SELECT id, assigned_student_ids FROM review_assignments WHERE exam_id = ? AND block_id = ? AND question_scope IS NOT NULL",

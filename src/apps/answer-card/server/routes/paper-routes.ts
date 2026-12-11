@@ -30,7 +30,12 @@ import {
   readPaperQuota,
 } from "../paperQuota";
 import { requestUploadBudget } from "../../../../server/lib/uploadBudget";
-import { getFileMime, readPaperForAnalysis, validatePaperUpload } from "../paper-ocr";
+import { getFileMime, readPaperForAnalysis, validatePaperUpload, extractPdfText } from "../paper-ocr";
+import {
+  applyScorePlan,
+  buildScoreApplyPlan,
+  parseScoreTable,
+} from "../answer-key-scores";
 import { PaperInputError } from "../paper-docx";
 import type { DbAdapter } from "../../../../server/db/mysql";
 import { getMysqlDb } from "../../../../server/db/mysql";
@@ -693,6 +698,105 @@ export function paperRoutes(): Router {
       res.status(500).json({ error: err.message || "保存失败" });
     }
   });
+
+  // ── 参考答案（含评分标准）→ 每题分值 ──────────────────────────────
+  // 老师上传一份「参考答案及评分标准」，这里解析出每道题的分值，先给一份
+  // 「原分值 → 新分值」的预览（buildScoreApplyPlan，不写库），确认后再 apply。
+  const answerKeyUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 20 * 1024 * 1024, files: 1 },
+  });
+
+  router.post(
+    "/api/cards/:cardId/answer-key-scores/parse",
+    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    multipartTask(answerKeyUpload.single("file"), (error, _req, res) => {
+      res.status(400).json({ error: error.message || "答案文件上传失败" });
+    }),
+    async (req: Request, res: Response) => {
+      try {
+        const cardId = String(req.params.cardId);
+        const file = req.file;        if (!file) {
+          res.status(400).json({ error: "NO_FILE", message: "请选择参考答案文件（PDF / DOCX / TXT）" });
+          return;
+        }
+        const name = (file.originalname || "").toLowerCase();
+        let text: string | null = null;
+        if (name.endsWith(".pdf") || file.mimetype === "application/pdf") {
+          text = await extractPdfText(file.buffer);
+        } else if (name.endsWith(".docx")) {
+          const mammoth = await import("mammoth");
+          const extracted = await mammoth.extractRawText({ buffer: file.buffer });
+          text = extracted.value;
+        } else if (name.endsWith(".txt")) {
+          text = file.buffer.toString("utf8");
+        } else {
+          res.status(400).json({ error: "UNSUPPORTED_FILE", message: "只支持 PDF / DOCX / TXT 的参考答案" });
+          return;
+        }
+        if (!text || !text.trim()) {
+          res.status(422).json({
+            error: "NO_TEXT",
+            message: "这个文件没有可提取的文字（可能是扫描件）。请上传带文字层的 PDF/DOCX，或直接在预览里手工填分值。",
+          });
+          return;
+        }
+        const table = parseScoreTable(text);
+        const plan = await buildScoreApplyPlan(getMysqlDb(), cardId, table);
+        res.json({ ok: true, table, plan, warnings: table.warnings });
+      } catch (err: any) {
+        console.error("[answer-key-scores] parse failed:", err);
+        res.status(500).json({ error: "PARSE_FAILED", message: sanitizeOpsMessage(err?.message, { fallback: "解析失败，请查看服务端日志中的 [answer-key-scores] 记录" }) });
+      }
+    },
+    ),
+  );
+
+  router.post(
+    "/api/cards/:cardId/answer-key-scores/apply",
+    answerCardDataOperation(refreshAuthenticatedUser, recheckWritePermission(PERMISSIONS.GRADE_WRITE),
+    async (req: Request, res: Response) => {
+      try {
+        const cardId = String(req.params.cardId);
+        const plan = (req.body ?? {}).plan as {
+          subjective?: Array<{ blockId: string; number: number; to: number }>;
+          objective?: Array<{ blockId: string; number: number; to: number }>;
+          answers?: Array<{ blockId: string; number: number; to: string }>;
+        } | undefined;
+        if (!plan || (!Array.isArray(plan.subjective) && !Array.isArray(plan.objective) && !Array.isArray(plan.answers))) {
+          res.status(400).json({ error: "BAD_PLAN", message: "缺少可应用的修改计划" });
+          return;
+        }
+        const normalized = {
+          subjective: (plan.subjective ?? []).filter((item) => Number.isFinite(Number(item.to)) && Number(item.to) >= 0)
+            .map((item) => ({ blockId: String(item.blockId), blockTitle: "", number: Number(item.number), from: 0, to: Number(item.to) })),
+          objective: (plan.objective ?? []).filter((item) => Number.isFinite(Number(item.to)) && Number(item.to) >= 0)
+            .map((item) => ({ blockId: String(item.blockId), blockTitle: "", number: Number(item.number), from: 0, to: Number(item.to) })),
+          answers: (plan.answers ?? [])
+            .filter((item) => /^[A-D]{1,4}$/.test(String(item.to ?? "").toUpperCase()))
+            .map((item) => ({ blockId: String(item.blockId), number: Number(item.number), from: "", to: String(item.to).toUpperCase() })),
+          unmatched: [] as number[],
+        };
+        if (normalized.subjective.length === 0 && normalized.objective.length === 0 && normalized.answers.length === 0) {
+          res.status(400).json({ error: "EMPTY_PLAN", message: "这次没有需要写入的分值或答案" });
+          return;
+        }
+        await applyScorePlan(getMysqlDb(), cardId, normalized);
+        res.json({
+          ok: true,
+          updated: {
+            subjective: normalized.subjective.length,
+            objective: normalized.objective.length,
+            answers: normalized.answers.length,
+          },
+        });
+      } catch (err: any) {
+        console.error("[answer-key-scores] apply failed:", err);
+        res.status(500).json({ error: "APPLY_FAILED", message: sanitizeOpsMessage(err?.message, { fallback: "写入失败，请查看服务端日志中的 [answer-key-scores] 记录" }) });
+      }
+    },
+    ),
+  );
 
   return router;
 }
