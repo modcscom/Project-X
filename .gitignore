@@ -83,3 +83,8 @@ gui-test-screenshots/
 
 # brainstorming visual companion (local mockups)
 .superpowers/
+
+# 打包/临时脚本（勿入库）
+px-up*.tar
+swap-perms.ps1
+tmp-*.ts
