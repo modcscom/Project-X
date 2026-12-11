@@ -1466,6 +1466,12 @@ MIGRATIONS.push({ version: 76, name: "question-image-offset", up(db) {
   addColumnIfMissing(db, "subjective_question_images", "border", "INTEGER DEFAULT 0");
 } });
 
+// v77：填空题块的「阅卷分组」——每几道小题切成一个阅卷单元（切块图按单元出）。
+// 存量块留 NULL = 不拆，整块一张切块图，扫描与阅卷行为与升级前一致。
+MIGRATIONS.push({ version: 77, name: "subjective-block-segment-size", up(db) {
+  addColumnIfMissing(db, "subjective_blocks", "segment_size", "INTEGER");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

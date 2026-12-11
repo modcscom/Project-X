@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS subjective_blocks (
     block_kind  VARCHAR(20) DEFAULT 'answer',
     title       VARCHAR(255),
     title_locked TINYINT DEFAULT 0,
+    segment_size INT NULL,
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (card_id) REFERENCES answer_cards(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

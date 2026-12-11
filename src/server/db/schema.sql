@@ -219,6 +219,7 @@ CREATE TABLE IF NOT EXISTS subjective_blocks (
     block_kind  TEXT DEFAULT 'answer',           -- fill_blank / answer
     title       TEXT,
     title_locked INTEGER DEFAULT 0,              -- 用户手改过标题（1=不再自动命名）
+    segment_size INTEGER,                        -- 填空块阅卷分组：每几题一段（NULL=不拆）
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

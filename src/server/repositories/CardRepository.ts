@@ -211,14 +211,18 @@ export class CardRepository {
 
   private async insertSubjectiveBlock(block: any, cardId: string, sortOrder: number, tx: DbAdapter): Promise<void> {
     const columns = Math.max(1, Math.min(3, Number(block.columns ?? 1) || 1));
+    // 填空题块的阅卷分组：每几题切成一个阅卷单元（0/缺省 = 不拆，整块一段）。
+    const segmentSize = Number.isFinite(Number(block.segmentSize)) && Number(block.segmentSize) > 0
+      ? Math.max(1, Math.min(6, Math.floor(Number(block.segmentSize))))
+      : null;
     // 填空题块排版（flow/grid）与行间距：缺省即 flow + 默认间距，落库为 NULL 表示「按默认」。
     const fillBlankLayout = block.fillBlankLayout === "grid" ? "grid" : "flow";
     const fillBlankRowGap = Number.isFinite(Number(block.fillBlankRowGapMm))
       ? Math.max(0, Math.min(12, Number(block.fillBlankRowGapMm)))
       : null;
     await tx.run(
-      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns, frame_all, fill_blank_layout, fill_blank_row_gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns, block.frameAll ? 1 : 0, fillBlankLayout, fillBlankRowGap
+      `INSERT INTO subjective_blocks (id, card_id, sort_order, block_kind, title, title_locked, layout_columns, frame_all, fill_blank_layout, fill_blank_row_gap, segment_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      block.id, cardId, sortOrder, block.blockKind ?? (block.title?.includes("填空") ? "fill_blank" : "answer"), block.title ?? "", block.titleLocked ? 1 : 0, columns, block.frameAll ? 1 : 0, fillBlankLayout, fillBlankRowGap, segmentSize
     );
 
     if (block.questions) {
@@ -355,6 +359,9 @@ export class CardRepository {
           fillBlankRowGapMm: b.fill_blank_row_gap === null || b.fill_blank_row_gap === undefined
             ? undefined
             : Number(b.fill_blank_row_gap),
+          segmentSize: b.segment_size === null || b.segment_size === undefined || Number(b.segment_size) <= 0
+            ? undefined
+            : Number(b.segment_size),
           questions: questionsWithImages
         } as any
       });

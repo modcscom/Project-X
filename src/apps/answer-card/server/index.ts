@@ -301,6 +301,11 @@ function normalizeCard(card: AnswerCard, cardId: string): AnswerCard {
             const raw = Number((block as any).fillBlankRowGapMm);
             return Number.isFinite(raw) ? Math.max(0, Math.min(12, raw)) : undefined;
           })(),
+          // 阅卷分组：每几题一个切块单元，1~6；0/缺省/脏数据一律视为不拆。
+          segmentSize: (() => {
+            const raw = Number((block as any).segmentSize);
+            return Number.isFinite(raw) && raw >= 1 ? Math.min(6, Math.floor(raw)) : undefined;
+          })(),
           questions: (block as any).questions.map((q: any) => {
             const normalized = {
               ...q,

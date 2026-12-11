@@ -1514,7 +1514,9 @@ function blankSubjectiveSegmentHeight(
   questions: SubjectiveQuestion[],
   blockTitle: string,
   includeScoreHeader = true,
-  block?: SubjectiveBlock
+  block?: SubjectiveBlock,
+  insetTop = true,
+  insetBottom = true
 ): number {
   const titleH = blockTitle ? titleHeight() : 0;
   // 只有「真的会画得分格」时才留出顶部高度；关了得分格还留位会让第一行上方空一大块。
@@ -1529,7 +1531,9 @@ function blankSubjectiveSegmentHeight(
     (sum, row, index) => sum + row.height + (index < rows.length - 1 ? row.gapAfter : 0),
     0
   );
-  return titleH + scoreHeader + BLANK_BLOCK_INSET_Y * 2 + contentH;
+  // 阅卷分组时，组与组之间不留上下内缩：相邻两段共用一条边，版面和整块一张时一致。
+  const insets = (insetTop ? BLANK_BLOCK_INSET_Y : 0) + (insetBottom ? BLANK_BLOCK_INSET_Y : 0);
+  return titleH + scoreHeader + insets + contentH;
 }
 
 function addSubjectiveQuestion(
@@ -1709,9 +1713,12 @@ function addBlankSubjectiveSegment(
   questions: SubjectiveQuestion[],
   blockTitle: string,
   includeScoreHeader: boolean,
-  y: number
+  y: number,
+  insetTop = true,
+  insetBottom = true,
+  gapAfter = BLOCK_GAP_AFTER
 ): number {
-  const height = blankSubjectiveSegmentHeight(questions, blockTitle, includeScoreHeader, block);
+  const height = blankSubjectiveSegmentHeight(questions, blockTitle, includeScoreHeader, block, insetTop, insetBottom);
   const titleH = blockTitle ? titleHeight() : 0;
   const blockRect = rect(MARGIN_X, y, BODY_WIDTH, height);
   const frameRect = rect(MARGIN_X, y + titleH, BODY_WIDTH, height - titleH);
@@ -1733,7 +1740,7 @@ function addBlankSubjectiveSegment(
     );
   }
 
-  let rowY = frameRect.y + scoreHeader + BLANK_BLOCK_INSET_Y;
+  let rowY = frameRect.y + scoreHeader + (insetTop ? BLANK_BLOCK_INSET_Y : 0);
   rows.forEach((row) => {
     let itemX = frameRect.x + BLANK_BLOCK_INSET_X;
     row.items.forEach((item) => {
@@ -1796,7 +1803,7 @@ function addBlankSubjectiveSegment(
     questions: renderQuestions
   });
 
-  return y + height + BLOCK_GAP_AFTER;
+  return y + height + gapAfter;
 }
 
 function availableHeight(y: number): number {
@@ -2042,10 +2049,22 @@ function layoutSubjectiveBlock(
   if (isFillBlankBlock) {
     let remaining = [...block.questions];
     let firstSegment = true;
+    const reviewGroupSize = Math.max(0, Math.floor(Number(block.segmentSize) || 0));
 
     while (remaining.length > 0) {
-      const title = firstSegment ? block.title : `${block.title}（续）`;
-      const firstHeight = blankSubjectiveSegmentHeight([remaining[0]], title, firstSegment, block);
+      // 开了阅卷分组就不写「（续）」标题：组与组之间只是切块边界，版面上不该多出一行标题。
+      const title = firstSegment
+        ? block.title
+        : reviewGroupSize > 0
+          ? ""
+          : `${block.title}（续）`;
+      const grouped = reviewGroupSize > 0;
+      // 分组时：首段保留上内缩，中间段上下都不留（与整块一张的版面对齐）。
+      const topInset = grouped ? firstSegment : true;
+      const bottomInsetFor = (used: number) => (grouped ? used >= remaining.length : true);
+      const firstHeight = blankSubjectiveSegmentHeight(
+        [remaining[0]], title, firstSegment, block, topInset, bottomInsetFor(1)
+      );
 
       ensureSpace(firstHeight);
       if (firstHeight > availableHeight(getY()) && getPage().blocks.length > 0) {
@@ -2054,21 +2073,32 @@ function layoutSubjectiveBlock(
 
       let count = 0;
       let height = firstHeight;
-      for (let index = 1; index <= remaining.length; index += 1) {
+      // 阅卷分组：设了 segmentSize 就限定「一段最多几题」，切块图按段出（1-2 / 3-4 / 5-6）。
+      // 未设或非法值保持旧行为：一段能塞多少塞多少。
+      const limit = grouped ? Math.min(remaining.length, reviewGroupSize) : remaining.length;
+      for (let index = 1; index <= limit; index += 1) {
         const nextQuestions = remaining.slice(0, index);
-        const nextHeight = blankSubjectiveSegmentHeight(nextQuestions, title, firstSegment, block);
+        const nextHeight = blankSubjectiveSegmentHeight(
+          nextQuestions, title, firstSegment, block, topInset, bottomInsetFor(index)
+        );
         if (index > 1 && nextHeight > availableHeight(getY())) break;
         count = index;
         height = nextHeight;
       }
 
       const segmentQuestions = remaining.slice(0, Math.max(1, count));
-      const nextY = addBlankSubjectiveSegment(getPage(), block, segmentQuestions, title, firstSegment, getY());
+      const isLastSegment = segmentQuestions.length >= remaining.length;
+      const nextY = addBlankSubjectiveSegment(
+        getPage(), block, segmentQuestions, title, firstSegment, getY(),
+        topInset, bottomInsetFor(segmentQuestions.length), isLastSegment ? BLOCK_GAP_AFTER : 0
+      );
       setY(nextY);
       remaining = remaining.slice(segmentQuestions.length);
       firstSegment = false;
 
-      if (remaining.length > 0) {
+      // 只有「一段没装完全部题目」才换栏继续；按阅卷分组主动断段时保持接排，
+      // 否则 6 题分 3 组会把整卡撑成 3 页。
+      if (remaining.length > 0 && reviewGroupSize <= 0) {
         nextPanel();
       }
     }

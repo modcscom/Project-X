@@ -230,6 +230,12 @@ export type SubjectiveBlock = {
   fillBlankLayout?: "flow" | "grid";
   /** 填空题块 flow 排版的题行间距（mm），缺省 2.4，范围 0~12。 */
   fillBlankRowGapMm?: number;
+  /**
+   * 阅卷分组：填空块「每几道小题切成一个阅卷单元」。
+   * 0 / 缺省 = 不拆（整块一张切块图，旧行为）；2 = 1-2、3-4、5-6 各一张。
+   * 只在填空题块生效：解答类块本来就一题一个切块单元。
+   */
+  segmentSize?: number;
   questions: SubjectiveQuestion[];
 };
 

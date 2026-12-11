@@ -1308,6 +1308,11 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE subjective_blocks ADD COLUMN frame_all TINYINT NOT NULL DEFAULT 0",
   ] });
 
+  // v77: 填空题块「阅卷分组」每几题一段（与 SQLite v77 对齐），NULL = 不拆。
+  mariadbMigrations.push({ version: 77, name: "subjective-block-segment-size", sqls: [
+    "ALTER TABLE subjective_blocks ADD COLUMN segment_size INT NULL",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {
