@@ -7,6 +7,7 @@ import { requirePermission } from "../middleware/auth";
 import { PERMISSIONS } from "../auth/permissions";
 import { requireExamAccess } from "../../apps/answer-card/server/middleware";
 import { isTeacherPermittedForExam } from "../../apps/answer-card/server/middleware";
+import { subjectMatches } from "../../shared/subjectAlias";
 import { optionalPositiveNumber } from "../../apps/answer-card/server/helpers";
 import { getMysqlDb } from "../db";
 import {
@@ -50,22 +51,25 @@ router.get(
 
       // users 表没有 grade_id 列，年级过滤须经 teacher_classes → classes.grade_id；
       // 未绑定班级的教师不参与年级过滤（保持向后兼容）。
+      //
+      // 学科匹配放在 JS 里做：考试表存英文代码（physics / wuli），教师账号存中文（物理），
+      // 直接写进 SQL 的 `u.subject = ?` 会把所有人筛没。归一规则见 shared/subjectAlias。
       const rows = await db.all(
         `SELECT u.id, u.name, u.subject
          FROM users u
          WHERE u.role_id = 2
-           ${exam.subject ? "AND u.subject = ?" : ""}
+           AND COALESCE(u.is_active, 1) = 1
            ${exam.grade_id !== null
              ? "AND (NOT EXISTS (SELECT 1 FROM teacher_classes tc WHERE tc.teacher_id = u.id) OR EXISTS (SELECT 1 FROM teacher_classes tc2 JOIN classes c2 ON c2.id = tc2.class_id WHERE tc2.teacher_id = u.id AND c2.grade_id = ?))"
              : ""}
          ORDER BY u.name`,
-        ...(exam.subject ? [exam.subject] : []),
         ...(exam.grade_id !== null ? [exam.grade_id] : [])
       );
 
       // #24: 分配与权限矩阵绑定 —— 仅显示授权矩阵内可被分配（can_assign）的教师
       const permitted: Array<{ id: number; name: string; subject: string | null }> = [];
       for (const row of rows as Array<{ id: number; name: string; subject: string | null }>) {
+        if (!subjectMatches(exam.subject, row.subject)) continue;
         if (await isTeacherPermittedForExam(examId, row.id, "can_assign")) permitted.push(row);
       }
       res.json({ ok: true, data: permitted });
