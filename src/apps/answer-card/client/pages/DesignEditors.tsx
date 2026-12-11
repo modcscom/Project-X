@@ -581,7 +581,9 @@ export function SubjectiveEditor({
 
   function updateAnswerBlankItems(questionId: string, mutator: (items: BlankItem[]) => BlankItem[]) {
     updateQuestion(questionId, (draft) => {
-      const items = mutator(answerBlankItems(draft));
+      const raw = mutator(answerBlankItems(draft));
+      // 填空题块的空序号由「序号类型」统一生成，逐空不再写 label，避免 (1)(2) 冒出来
+      const items = isFillBlankBlock ? raw.map((item) => ({ ...item, label: undefined })) : raw;
       const first = items[0] ?? { label: "(1)", widthMm: 32, heightMm: 6 };
       draft.blanks = {
         ...(draft.blanks ?? { labelStyle: "arabic_parentheses" }),
@@ -783,11 +785,11 @@ export function SubjectiveEditor({
                     <Input
                       type="number"
                       min={1}
-                      max={8}
+                      max={12}
                       value={question.blanks?.count ?? 1}
                       onChange={(event) =>
                         updateQuestion(question.id, (draft) => {
-                          const count = Math.max(1, Math.min(8, Number(event.target.value) || 1));
+                          const count = Math.max(1, Math.min(12, Number(event.target.value) || 1));
                           const widthMm = draft.blanks?.widthMm ?? 22;
                           const heightMm = draft.blanks?.heightMm ?? 6;
                           const labelStyle = draft.blanks?.labelStyle ?? "none";
@@ -796,7 +798,8 @@ export function SubjectiveEditor({
                             label: prev[index]?.label,
                             widthMm: prev[index]?.widthMm ?? widthMm,
                             heightMm: prev[index]?.heightMm ?? heightMm,
-                            rightAnnotation: prev[index]?.rightAnnotation
+                            rightAnnotation: prev[index]?.rightAnnotation,
+                            breakBefore: prev[index]?.breakBefore
                           }));
                           draft.blanks = { count, widthMm, heightMm, labelStyle, items };
                         })
@@ -1005,19 +1008,28 @@ export function SubjectiveEditor({
                 )}
               </>
             )}
-            {question.kind === "blank" && !isFillBlankBlock && (
+            {question.kind === "blank" && (
               <div className="flex flex-col gap-2 border-l-2 border-border-subtle pl-2">
+                {isFillBlankBlock && (
+                  <div className="text-[11px] leading-relaxed text-secondary-foreground">
+                    逐空微调：可「添加空」给这道题增加多个空，单独设宽度、右侧批注；勾「换行」让该空另起一行（排在下一行的最前面，行高会跟着收紧）。
+                  </div>
+                )}
                 {answerBlankItems(question).map((item, blankIndex) => (
                   <div className="grid grid-cols-[1fr_1fr_72px_72px_52px_28px] items-end gap-2" key={blankIndex}>
-                    <Field label="小题号">
-                      <Input
-                        value={item.label ?? ""}
-                        onChange={(event) =>
-                          updateAnswerBlankItems(question.id, (items) =>
-                            items.map((current, index) => (index === blankIndex ? { ...current, label: event.target.value } : current))
-                          )
-                        }
-                      />
+                    <Field label={isFillBlankBlock ? `空${blankIndex + 1}` : "小题号"}>
+                      {isFillBlankBlock ? (
+                        <div className="flex h-9 items-center text-xs text-secondary-foreground">第 {blankIndex + 1} 空</div>
+                      ) : (
+                        <Input
+                          value={item.label ?? ""}
+                          onChange={(event) =>
+                            updateAnswerBlankItems(question.id, (items) =>
+                              items.map((current, index) => (index === blankIndex ? { ...current, label: event.target.value } : current))
+                            )
+                          }
+                        />
+                      )}
                     </Field>
                     <Field label="右侧批注">
                       <Input
@@ -1083,9 +1095,9 @@ export function SubjectiveEditor({
                   updateAnswerBlankItems(question.id, (items) => [
                     ...items,
                     {
-                      label: `(${items.length + 1})`,
-                      widthMm: items[items.length - 1]?.widthMm ?? 32,
-                      heightMm: items[items.length - 1]?.heightMm ?? 6
+                      label: isFillBlankBlock ? undefined : `(${items.length + 1})`,
+                      widthMm: items[items.length - 1]?.widthMm ?? question.blanks?.widthMm ?? 32,
+                      heightMm: items[items.length - 1]?.heightMm ?? question.blanks?.heightMm ?? 6
                     }
                   ])
                 }>
@@ -1546,6 +1558,7 @@ export function CardPreview({ card, layout, firstPageOnly = false }: { card: Ans
 
 export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pages"][number]["studentArea"]> }) {
   const rowCount = Math.max(...area.digitCells.map((cell) => cell.digitIndex)) + 1;
+  const rowTops = area.digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y - 1);
   const separatorX = area.digitRect.x + 8.5;
   return (
     <g>
@@ -1560,12 +1573,20 @@ export function StudentAreaSvg({ area }: { area: NonNullable<LayoutDocument["pag
             {row.label}
           </text>
           <line x1={row.lineX1} y1={row.lineY} x2={row.lineX2} y2={row.lineY} stroke="#333" strokeWidth={0.25} />
+          {row.seatLabel && (
+            <text x={row.seatLabel.x} y={row.seatLabel.y + 3.5} fontSize={2.6} fill="#1a1a1a">
+              {row.seatLabel.text}
+            </text>
+          )}
+          {(row.boxes ?? []).map((box, index) => (
+            <rect key={`seat_${index}`} {...box} fill="none" stroke="#333" strokeWidth={0.2} />
+          ))}
         </g>
       ))}
       {Array.from({ length: rowCount }).map((_, row) => (
-        <line key={row} x1={area.digitRect.x} y1={area.digitRect.y + 7 + row * 4.8} x2={area.digitRect.x + area.digitRect.width} y2={area.digitRect.y + 7 + row * 4.8} stroke="#999" strokeWidth="0.15" />
+        <line key={row} x1={area.digitRect.x} y1={rowTops[row] ?? area.digitRect.y + 7} x2={area.digitRect.x + area.digitRect.width} y2={rowTops[row] ?? area.digitRect.y + 7} stroke="#999" strokeWidth="0.15" />
       ))}
-      <line x1={separatorX} y1={area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
+      <line x1={separatorX} y1={rowTops[0] ?? area.digitRect.y + 7} x2={separatorX} y2={area.digitRect.y + area.digitRect.height} stroke="#333" strokeWidth="0.2" />
       {area.digitCells.map((cell) => (
         <g key={`${cell.digitIndex}_${cell.digit}`}>
           <rect {...cell.rect} fill="#fff" stroke="#333" strokeWidth="0.15" />

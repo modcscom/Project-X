@@ -237,6 +237,9 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   fieldRows.forEach((row) => {
     drawText(doc, row.label, row.labelX, row.labelY, 9);
     doc.moveTo(pt(row.lineX1), pt(row.lineY)).lineTo(pt(row.lineX2), pt(row.lineY)).stroke();
+    // 座位号：行内小标签 + 两个数字格（只有 2 位，贴在考号行右侧即可）
+    if (row.seatLabel) drawText(doc, row.seatLabel.text, row.seatLabel.x, row.seatLabel.y, 9);
+    (row.boxes ?? []).forEach((box) => drawRect(doc, box, { stroke: "#333", lineWidth: 0.2 }));
   });
   if (notesLines && notesLines.length > 0 && notesY !== undefined) {
     notesLines.forEach((line, index) => {
@@ -248,11 +251,16 @@ function drawStudentArea(doc: PDFKit.PDFDocument, page: PageLayout) {
   drawRect(doc, digitRect, { stroke: "#333", lineWidth: 0.25 });
   drawCenteredText(doc, "填涂号区", digitRect.x, digitRect.y + 2, digitRect.width, 10);
 
-  for (let row = 0; row < Math.max(...digitCells.map((cell) => cell.digitIndex)) + 1; row += 1) {
-    doc.moveTo(pt(digitRect.x), pt(digitRect.y + 7 + row * 4.8)).lineTo(pt(digitRect.x + digitRect.width), pt(digitRect.y + 7 + row * 4.8)).stroke();
-  }
+  // 行分隔线按学号格的实际 y 画（学号行在框内垂直居中后不能再写死 7 + n*4.8）
+  const rowTops = digitCells.filter((cell) => cell.digit === 0).map((cell) => cell.rect.y);
+  rowTops.forEach((rowTop) => {
+    doc.moveTo(pt(digitRect.x), pt(rowTop - 1)).lineTo(pt(digitRect.x + digitRect.width), pt(rowTop - 1)).stroke();
+  });
   const separatorX = digitRect.x + 8.5;
-  doc.moveTo(pt(separatorX), pt(digitRect.y + 7)).lineTo(pt(separatorX), pt(digitRect.y + digitRect.height)).stroke();
+  doc
+    .moveTo(pt(separatorX), pt(Math.min(...rowTops) - 1 || digitRect.y + 7))
+    .lineTo(pt(separatorX), pt(digitRect.y + digitRect.height))
+    .stroke();
 
   digitCells.forEach((cell) => {
     drawRect(doc, cell.rect, { stroke: "#333", lineWidth: 0.15 });

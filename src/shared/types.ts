@@ -317,6 +317,10 @@ export type StudentAreaFieldRow = {
   lineX1: number;
   lineX2: number;
   lineY: number;
+  /** 行内附带的「座号：」小标签（座位号与考号同行时用） */
+  seatLabel?: { text: string; x: number; y: number };
+  /** 行内附带的小方格（座位号 2 位数字格） */
+  boxes?: Rect[];
 };
 
 export type StudentAreaLayout = {

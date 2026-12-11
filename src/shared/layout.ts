@@ -187,16 +187,27 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   // 学号填涂区开关：默认（未定义或 true）显示；关闭后不生成涂写格，
   // 识别器对空 student_digits 返回 not_present 且不判失败（answer_recognition.cpp）
   const showStudentNumber = info.showStudentNumber !== false;
-  // 手写字段行：学校/姓名/班级/考号/座位号，按此顺序自上而下。
+  // 手写字段行：学校/姓名/班级/考号，按此顺序自上而下，行距 7.5mm 紧凑排。
   // 学校默认关闭，开启后排在姓名之上；考号紧跟在班级下面。
+  // 座位号只有 2 位数字，跟在考号同一行右侧画两个小方格，不再单独占一行；
+  // 没开考号时才自己占一行（同样只画方格）。
+  const showExamNumber = info.showExamNumber === true;
+  const showSeat = info.showSeat === true;
   const textFields = [
     { label: "学校", flag: info.showSchool === true },
     { label: "姓名", flag: info.showName !== false },
     { label: "班级", flag: info.showClass !== false },
-    { label: "考号", flag: info.showExamNumber === true },
-    { label: "座位号", flag: info.showSeat === true }
+    { label: "考号", flag: showExamNumber }
   ];
+  if (showSeat && !showExamNumber) textFields.push({ label: "座位号", flag: true });
   const enabledFields = textFields.filter((field) => field.flag);
+  // 学生信息行：行距 7.5mm（原 12mm 时 4 行要 50mm 以上，一行题都没地方排）
+  const STUDENT_ROW_GAP = 7.5;
+  const STUDENT_LABEL_INSET = 5.6;
+  const STUDENT_LINE_INSET = 9;
+  const SEAT_BOX_W = 5.4;
+  const SEAT_BOX_H = 3.4;
+  const SEAT_BOX_GAP = 0.8;
 
   const showNotes = info.showNotes === true;
   const rawNotes = showNotes ? (info.notesText || DEFAULT_STUDENT_NOTES) : "";
@@ -209,18 +220,35 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const digitAreaHeight = showStudentNumber ? Math.max(29, 7 + rowCount * rowH) : 0;
   const fieldRows: StudentAreaLayout["fieldRows"] = [];
   enabledFields.forEach((field, index) => {
-    // 行距 12mm：第 0 行下划线在 y+14.5，标签基线在其上方 4.5mm（与 #201 渲染坐标一致）
-    fieldRows.push({
+    const labelY = y + STUDENT_LABEL_INSET + index * STUDENT_ROW_GAP;
+    const lineY = y + STUDENT_LINE_INSET + index * STUDENT_ROW_GAP;
+    const row: StudentAreaLayout["fieldRows"][number] = {
       label: `${field.label}：`,
       labelX: MARGIN_X + 5,
-      labelY: y + 10 + index * 12,
+      labelY,
       lineX1: MARGIN_X + 18,
       lineX2: MARGIN_X + infoWidth - 9,
-      lineY: y + 14.5 + index * 12
-    });
+      lineY
+    };
+    // 座位号方格：贴在考号行下划线右侧（考号线缩短、右侧写「座号：」），或独立成行跟在标签后
+    if ((field.label === "考号" && showSeat) || field.label === "座位号") {
+      const shareRow = field.label === "考号";
+      // 9pt「座号：」约 9.5mm 宽，标签占 34~44，方格从 45 起，两格到 54.4mm（信息栏内宽 66mm）
+      const seatLabelX = MARGIN_X + (shareRow ? 34 : 31);
+      const boxesX = MARGIN_X + (shareRow ? 45 : 31);
+      if (shareRow) row.lineX2 = MARGIN_X + 32;
+      else row.lineX2 = row.lineX1;
+      row.seatLabel = { text: shareRow ? "座号：" : "", x: seatLabelX, y: labelY };
+      row.boxes = [0, 1].map((slot) => {
+        const boxX = boxesX + slot * (SEAT_BOX_W + SEAT_BOX_GAP);
+        return rect(boxX, lineY - SEAT_BOX_H + 0.8, SEAT_BOX_W, SEAT_BOX_H);
+      });
+    }
+    fieldRows.push(row);
   });
-  const fieldsBottom = enabledFields.length > 0 ? y + 14.5 + (enabledFields.length - 1) * 12 : y + 10;
-  const notesY = fieldsBottom + 5;
+  const fieldsBottom =
+    enabledFields.length > 0 ? y + STUDENT_LINE_INSET + (enabledFields.length - 1) * STUDENT_ROW_GAP : y + 10;
+  const notesY = fieldsBottom + 4;
   const notesBottom =
     showNotes && notesLines.length > 0 ? notesY + notesLines.length * notesLineH : fieldsBottom + 2.5;
   const infoAreaHeight = Math.max(29, notesBottom - y);
@@ -237,7 +265,10 @@ function layoutStudentArea(card: AnswerCard, page: PageLayout, y: number): Stude
   const cellW = 4.6;
   const cellH = 2.8;
   const startX = digitRect.x + 13;
-  const startY = digitRect.y + 8;
+  // 「填涂号区」标题占顶部 7mm，剩余高度在学号行上下均分，避免行贴顶、底部留一大块空白
+  const gridTop = 7;
+  const extraTop = Math.max(0, areaHeight - gridTop - rowCount * rowH) / 2;
+  const startY = digitRect.y + gridTop + extraTop;
   const usableW = digitRect.width - 18;
   const colGap = usableW / 10;
 
@@ -1058,7 +1089,9 @@ function layoutFillBlankCell(
     const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
     const itemWidth = labelSlotWidth + lineWidth + annoWidth + BLANK_INNER_GAP_X;
     const hasPrevOnRow = x > startX;
-    if (hasPrevOnRow && x + itemWidth > cellRight) {
+    // 逐空勾选「换行」：该空强制另起一行（前面已有空时才起作用）
+    const forceBreak = index > 0 && spec.breakBefore === true;
+    if ((forceBreak && hasPrevOnRow) || (hasPrevOnRow && x + itemWidth > cellRight)) {
       x = startX;
       blankY += rowHeight + BLANK_ROW_GAP_Y;
       rowHeight = 0;
