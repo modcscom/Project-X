@@ -119,12 +119,17 @@ export class AuthService {
    */
   async login(identifier: string, password: string, isPersistent = false): Promise<LoginResult> {
     const epochAtLogin = this.sessionEpoch;
+    // 账号名先去掉首尾空白（复制粘贴常带空格/全角空格），再按原样查；
+    // 查不到时忽略大小写再查一次（职工号 T679123 常被输成 t679123）。
+    const rawIdentifier = typeof identifier === "string" ? identifier : "";
+    const account = rawIdentifier.normalize("NFKC").trim();
     // 查找用户：先按 username，纯数字再按 student_number
-    let user = await this.userRepo.findByUsername(identifier);
+    let user = await this.userRepo.findByUsername(account);
+    if (!user) user = await this.userRepo.findByUsernameIgnoreCase(account);
 
-    if (!user && /^\d+$/.test(identifier)) {
+    if (!user && /^\d+$/.test(account)) {
       // 纯数字，尝试学号
-      user = await this.userRepo.findByStudentNumber(identifier);
+      user = await this.userRepo.findByStudentNumber(account);
     }
 
     if (!user) {
@@ -148,6 +153,15 @@ export class AuthService {
       valid = true;
     } else {
       valid = await verifyPassword(password, user.password_hash);
+      // 兜底：中文输入法下很容易输成全角数字（６２６０７７）、复制粘贴带尾随空格，
+      // 密码框只显示圆点看不出来。原样校验失败后再用「全角转半角 + 去空白」试一次。
+      if (!valid) {
+        const cleaned = (typeof password === "string" ? password : "").normalize("NFKC").replace(/\s+/g, "");
+        if (cleaned && cleaned !== password) {
+          valid = await verifyPassword(cleaned, user.password_hash);
+          if (valid) console.log(`[Auth] 账号 ${user.username} 密码含全角/空白字符，已按规范化输入登录成功`);
+        }
+      }
     }
     if (!valid) {
       return { success: false, message: "用户名或密码错误" };

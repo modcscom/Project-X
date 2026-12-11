@@ -46,6 +46,18 @@ export class UserRepository {
     return await this.db.get(`SELECT u.*, r.name as role_name, r.display_name as role_display_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.username = ? AND u.is_active = 1`, username);
   }
 
+  /**
+   * 账号名忽略大小写的兜底查询：职工号形如 T679123，用户经常输成 t679123。
+   * 只在精确查询落空时调用，保证已有账号的精确匹配优先级不变。
+   */
+  async findByUsernameIgnoreCase(username: string): Promise<UserRecord | null> {
+    return await this.db.get(
+      `SELECT u.*, r.name as role_name, r.display_name as role_display_name FROM users u JOIN roles r ON r.id = u.role_id
+       WHERE LOWER(u.username) = LOWER(?) AND u.is_active = 1`,
+      username
+    );
+  }
+
   async findByStudentNumber(studentNumber: string): Promise<UserRecord | null> {
     return await this.db.get(`SELECT u.*, r.name as role_name, r.display_name as role_display_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.student_number = ? AND u.is_active = 1`, studentNumber);
   }
