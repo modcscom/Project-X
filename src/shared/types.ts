@@ -6,11 +6,30 @@ export type ObjectiveMode = "single" | "multiple" | "indefinite";
 export type ObjectiveDensity = "loose" | "normal" | "compact" | "dense";
 export type ObjectiveOptionLayout = "horizontal" | "vertical" | "vertical-options";
 export type SubjectiveStyle = "manual_score_grid" | "plain_subjective";
-export type SubjectiveKind = "blank" | "lined_answer" | "plain_box";
+export type SubjectiveKind = "blank" | "lined_answer" | "plain_box" | "choice";
 export type SubjectiveBlockKind = "fill_blank" | "answer" | "essay";
 export type SubjectiveQuestionNumber = number | string;
 export type BlankLabelStyle = "none" | "arabic_parentheses" | "roman_parentheses";
-export type BlankItem = { label?: string; widthMm: number; heightMm: number; rightAnnotation?: string };
+export type BlankItem = {
+  label?: string;
+  widthMm: number;
+  heightMm: number;
+  rightAnnotation?: string;
+  /** 题目内部该空强制另起一行（前面已有空时先换行），用于「(1)(2) 一行、(3) 下一行」这类版面。 */
+  breakBefore?: boolean;
+};
+
+/** 解答题/实验题内部的小题可以是一道选择题：选项字母 + 填涂方框，按列排布。 */
+export type ChoiceConfig = {
+  /** 选项字母，默认 A B C D；可增删 */
+  labels?: string[];
+  /** 每行几个选项，默认 4（一行放完） */
+  columns?: number;
+  /** 填涂方框边长 mm，默认 4.4 */
+  boxSizeMm?: number;
+  /** 选项之间的最小间距 mm，默认 10 */
+  gapMm?: number;
+};
 
 export type ObjectiveScoringRule =
   | {
@@ -95,6 +114,8 @@ export type SubjectiveQuestion = {
   lineGrid?: LineGridConfig;
   essayGrid?: EssayGridConfig;
   scoreGrid?: ScoreGridConfig;
+  /** kind === "choice" 时的选项配置（字母、每行个数、方框大小） */
+  choice?: ChoiceConfig;
   images?: Array<{
     assetId: string;
     originalName?: string;
@@ -251,6 +272,8 @@ export type SubjectiveRenderItem = {
   blankLabelStyle?: BlankLabelStyle;
   blankLabelSlotWidth?: number;
   images: Array<{ assetId: string; originalName?: string; rect: Rect }>;
+  /** kind === "choice" 时逐个选项的字母与填涂方框位置 */
+  choiceItems?: Array<{ label: string; box: Rect }>;
 };
 
 export type PageRenderBlock =

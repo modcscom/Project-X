@@ -1300,6 +1300,10 @@ export async function runMariadbMigrations(conn: mariadb.Connection | mariadb.Po
     "ALTER TABLE subjective_questions ADD COLUMN full_row TINYINT NOT NULL DEFAULT 0",
   ] });
 
+  mariadbMigrations.push({ version: 74, name: "subjective-question-choice", sqls: [
+    "ALTER TABLE subjective_questions ADD COLUMN choice_json TEXT NULL",
+  ] });
+
   for (const m of mariadbMigrations) {
     if (applied.has(m.version)) continue;
     for (const sql of m.sqls) {

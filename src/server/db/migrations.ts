@@ -1447,6 +1447,12 @@ MIGRATIONS.push({ version: 73, name: "fill-blank-flow-layout", up(db) {
   addColumnIfMissing(db, "subjective_questions", "full_row", "INTEGER DEFAULT 0");
 } });
 
+// v74：主观题块的「小题」不再局限于解答题——kind 可以是 blank（题内多空）、choice（选项框）等，
+// 选择题的选项配置（字母、每行个数、方框大小）存到 choice_json。
+MIGRATIONS.push({ version: 74, name: "subjective-question-choice", up(db) {
+  addColumnIfMissing(db, "subjective_questions", "choice_json", "TEXT");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

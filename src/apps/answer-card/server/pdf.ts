@@ -371,7 +371,10 @@ function drawEssayGrid(
 
 function drawSubjectiveQuestion(doc: PDFKit.PDFDocument, card: AnswerCard, question: SubjectiveRenderItem, frameRect?: Rect) {
   const isV2 = card.layoutVersion >= 2;
-  if (question.kind !== "blank") {
+  // 填空「块」（有整块外框）里的小题不单独画框，只画题号；
+  // 但解答题块里的填空型小题要像其他小题一样有独立外框和带分题号。
+  const insideBlankFrame = question.kind === "blank" && !!frameRect;
+  if (!insideBlankFrame) {
     drawRect(doc, question.rect, { stroke: "#222", lineWidth: 0.25 });
     drawText(doc, `${question.questionNumber}.（${question.score}分）`, question.rect.x + 2, isV2 ? question.rect.y + 1.2 : question.contentRect.y + 2, 8);
   } else {
@@ -447,6 +450,14 @@ function drawSubjectiveQuestion(doc: PDFKit.PDFDocument, card: AnswerCard, quest
     if (anno) {
       drawText(doc, anno, blank.x + blank.width + 1.2, blank.y + blank.height - 2.35, 7);
     }
+  });
+
+  (question.choiceItems ?? []).forEach((item) => {
+    drawRect(doc, item.box, { stroke: "#333", lineWidth: 0.25, fill: "#fff" });
+    drawText(doc, item.label, item.box.x - 4, item.box.y + item.box.height - 1.2, 8, {
+      width: pt(3.2),
+      align: "right"
+    });
   });
 
   (question.annotationLines ?? []).forEach((line) => {

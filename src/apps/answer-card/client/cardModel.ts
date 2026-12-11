@@ -38,7 +38,8 @@ const styleLabels: Record<SubjectiveStyle, string> = {
 const kindLabels: Record<SubjectiveKind, string> = {
   blank: "填空",
   lined_answer: "横线格",
-  plain_box: "空白大框"
+  plain_box: "空白大框",
+  choice: "选择题（选项框）"
 };
 
 const blankLabelStyleLabels: Record<BlankLabelStyle, string> = {

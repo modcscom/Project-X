@@ -953,6 +953,12 @@ export function SubjectiveEditor({
                           draft.style = "manual_score_grid";
                           if (draft.score <= 0) draft.score = 12;
                         }
+                        if (draft.kind === "choice") {
+                          // 选择题小题：只要几个选项框，不应保留解答题的大高度
+                          draft.choice = draft.choice ?? { labels: ["A", "B", "C", "D"], columns: 4, boxSizeMm: 4.4 };
+                          draft.minHeightMm = 22;
+                          draft.style = "manual_score_grid";
+                        }
                       })
                     }
                   >
@@ -989,7 +995,7 @@ export function SubjectiveEditor({
             {question.kind === "blank" && !isFillBlankBlock && (
               <div className="flex flex-col gap-2 border-l-2 border-border-subtle pl-2">
                 {answerBlankItems(question).map((item, blankIndex) => (
-                  <div className="grid grid-cols-[1fr_1fr_80px_80px_28px] items-end gap-2" key={blankIndex}>
+                  <div className="grid grid-cols-[1fr_1fr_72px_72px_52px_28px] items-end gap-2" key={blankIndex}>
                     <Field label="小题号">
                       <Input
                         value={item.label ?? ""}
@@ -1035,6 +1041,20 @@ export function SubjectiveEditor({
                         }
                       />
                     </Field>
+                    <label className="flex flex-col items-center gap-1 pb-1 text-[10px] text-secondary-foreground" title="勾选后该空另起一行（前面已有空时先换行）">
+                      <input
+                        type="checkbox"
+                        checked={item.breakBefore === true}
+                        onChange={(event) =>
+                          updateAnswerBlankItems(question.id, (items) =>
+                            items.map((current, index) =>
+                              index === blankIndex ? { ...current, breakBefore: event.target.checked || undefined } : current
+                            )
+                          )
+                        }
+                      />
+                      换行
+                    </label>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -1060,7 +1080,67 @@ export function SubjectiveEditor({
                 </Button>
               </div>
             )}
-            {!isFillBlankBlock && question.kind !== "blank" && (
+            {question.kind === "choice" && !isFillBlankBlock && (
+              <div className="flex flex-col gap-2 border-l-2 border-border-subtle pl-2">
+                <div className="grid grid-cols-3 gap-2">
+                  <Field label="选项个数">
+                    <Input
+                      type="number"
+                      min={2}
+                      max={8}
+                      value={question.choice?.labels?.length ?? 4}
+                      onChange={(event) => {
+                        const count = Math.max(2, Math.min(8, Number(event.target.value) || 4));
+                        updateQuestion(question.id, (draft) => {
+                          const letters = "ABCDEFGH".slice(0, count).split("");
+                          const columns = Math.min(count, draft.choice?.columns ?? count);
+                          draft.choice = { ...draft.choice, labels: letters, columns };
+                        });
+                      }}
+                    />
+                  </Field>
+                  <Field label="每行几个">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={question.choice?.columns ?? 4}
+                      onChange={(event) =>
+                        updateQuestion(question.id, (draft) => {
+                          draft.choice = {
+                            ...draft.choice,
+                            labels: draft.choice?.labels ?? ["A", "B", "C", "D"],
+                            columns: Math.max(1, Math.min(8, Number(event.target.value) || 1))
+                          };
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="方框边长(mm)">
+                    <Input
+                      type="number"
+                      min={2.5}
+                      max={8}
+                      step={0.2}
+                      value={question.choice?.boxSizeMm ?? 4.4}
+                      onChange={(event) =>
+                        updateQuestion(question.id, (draft) => {
+                          draft.choice = {
+                            ...draft.choice,
+                            labels: draft.choice?.labels ?? ["A", "B", "C", "D"],
+                            boxSizeMm: Math.max(2.5, Math.min(8, Number(event.target.value) || 4.4))
+                          };
+                        })
+                      }
+                    />
+                  </Field>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  选项字母按 A、B、C、D 自动编号，学生填涂方框；与解答题、填空题可混排在同一块内。
+                </p>
+              </div>
+            )}
+            {!isFillBlankBlock && question.kind !== "blank" && question.kind !== "choice" && (
               <>
                 <label className="flex items-center gap-2 text-xs text-secondary-foreground">
                   <input
@@ -1643,7 +1723,7 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
               );
             })()
           )}
-          {question.kind === "blank" ? (
+          {question.kind === "blank" && block.frameRect ? (
             <text x={question.contentRect.x + 3} y={question.contentRect.y + 7.2} fontSize={2.4} fill="#1a1a1a">
               {question.questionNumber}
             </text>
@@ -1684,6 +1764,14 @@ export function SubjectiveSvg({ card, block }: { card: AnswerCard; block: Extrac
               </g>
             );
           })}
+          {(question.choiceItems ?? []).map((item, index) => (
+            <g key={`choice_${index}`}>
+              <rect x={item.box.x} y={item.box.y} width={item.box.width} height={item.box.height} fill="#fff" stroke="#333" strokeWidth={0.25} />
+              <text x={item.box.x - 0.8} y={item.box.y + item.box.height - 1.2} textAnchor="end" dominantBaseline="middle" fontSize={2.6} fill="#1a1a1a">
+                {item.label}
+              </text>
+            </g>
+          ))}
           {(question.annotationLines ?? []).map((line, index) => (
             <text key={`anno_${index}`} x={line.rect.x} y={line.rect.y} fontSize={2.5} fill="#1a1a1a">
               {(line.runs && line.runs.length > 0 ? line.runs : [{ text: line.text, bold: false, italic: false }]).map((run, runIndex) => (

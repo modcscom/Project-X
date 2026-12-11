@@ -42,7 +42,7 @@ type DensitySettings = {
   questionGap: number;
 };
 
-type BlankLineSpec = { label: string; widthMm: number; heightMm: number; rightAnnotation?: string };
+type BlankLineSpec = { label: string; widthMm: number; heightMm: number; rightAnnotation?: string; breakBefore?: boolean };
 type PlacedBlankLine = BlankLineSpec & { rect: Rect };
 
 const DENSITY: Record<ObjectiveDensity, DensitySettings> = {
@@ -709,7 +709,8 @@ function blankLineSpecs(question: SubjectiveQuestion): BlankLineSpec[] {
       label: item.label ?? formatBlankLabel(question.blanks?.labelStyle, index),
       widthMm: item.widthMm || fallbackWidth,
       heightMm: item.heightMm || fallbackHeight,
-      rightAnnotation: item.rightAnnotation
+      rightAnnotation: item.rightAnnotation,
+      breakBefore: item.breakBefore === true
     }));
   }
 
@@ -1144,7 +1145,8 @@ function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect)
     const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
     const itemWidth = labelWidth + spec.widthMm + annoWidth;
     const rowHasItems = x > contentRect.x + leftInset;
-    if (rowHasItems && x + itemWidth > contentRect.x + leftInset + usableWidth) {
+    // 手动换行：该空设了 breakBefore，且本行已有内容 → 直接另起一行（放得下也换）
+    if (rowHasItems && (spec.breakBefore || x + itemWidth > contentRect.x + leftInset + usableWidth)) {
       x = contentRect.x + leftInset;
       y += rowHeight + gapY;
       rowHeight = 0;
@@ -1168,15 +1170,68 @@ function answerBlankLinesHeight(question: SubjectiveQuestion): number {
   return bottom + 8;
 }
 
+/** 选择题小题：选项字母（默认 A/B/C/D），块内可按列排布，一行放几个由 choice.columns 决定。 */
+const CHOICE_DEFAULT_LABELS = ["A", "B", "C", "D"];
+
+function choiceLabels(question: SubjectiveQuestion): string[] {
+  const labels = (question.choice?.labels ?? [])
+    .map((label) => String(label ?? "").trim())
+    .filter((label) => label.length > 0);
+  return labels.length > 0 ? labels : CHOICE_DEFAULT_LABELS;
+}
+
+function choiceColumns(question: SubjectiveQuestion): number {
+  const labels = choiceLabels(question);
+  const configured = Math.floor(question.choice?.columns ?? 4);
+  return Math.max(1, Math.min(Number.isFinite(configured) ? configured : 4, Math.max(1, labels.length)));
+}
+
+function choiceRowHeight(question: SubjectiveQuestion): number {
+  const size = Math.max(2.5, Math.min(8, question.choice?.boxSizeMm ?? 4.4));
+  return size + 4;
+}
+
+function choiceTotalHeight(question: SubjectiveQuestion): number {
+  const labels = choiceLabels(question);
+  const rows = Math.ceil(labels.length / choiceColumns(question));
+  return 10 + rows * choiceRowHeight(question) + 4;
+}
+
+/** 排选项：每行 columns 个，字母在左、填涂方框在右，列宽均分作答区宽度。 */
+function layoutChoiceItems(question: SubjectiveQuestion, area: Rect): Array<{ label: string; box: Rect }> {
+  const labels = choiceLabels(question);
+  const columns = choiceColumns(question);
+  const size = Math.max(2.5, Math.min(8, question.choice?.boxSizeMm ?? 4.4));
+  const rowHeight = choiceRowHeight(question);
+  const columnWidth = area.width / columns;
+  return labels.map((label, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const cellX = area.x + column * columnWidth;
+    const labelWidth = Math.max(2.4, label.length * 1.7 + 0.8);
+    const box = rect(
+      cellX + labelWidth + 1.2,
+      area.y + row * rowHeight + (rowHeight - size) / 2,
+      size,
+      size
+    );
+    return { label, box };
+  });
+}
+
 function subjectiveQuestionHeight(question: SubjectiveQuestion, columnWidth = BODY_WIDTH): number {
   const scoreHeader = activeLayoutVersion === 1 && question.style === "manual_score_grid" ? 11 : 0;
   const blanksHeight = question.kind === "blank" ? answerBlankLinesHeight(question) : 0;
+  const choiceHeight = question.kind === "choice" ? choiceTotalHeight(question) : 0;
   const imageHeight = (question.images ?? []).reduce((sum, image) => sum + image.heightMm + 3, 0);
   const annotationHeight = answerAnnotationHeight(question, columnWidth);
   const fixedLinesHeight = fixedAnswerLinesHeight(question);
+  // 填空型小题的高度已由 answerBlankLinesHeight 从 contentRect.y+13 起算（含题号行），
+  // 再叠 18mm 会白出一大块；选择题的选项高度同样自带题号行。这里只留 2mm。
+  const baseInset = question.kind === "blank" || question.kind === "choice" ? 2 : 18;
   return Math.max(
     question.minHeightMm,
-    18 + scoreHeader + blanksHeight + imageHeight + annotationHeight,
+    baseInset + scoreHeader + blanksHeight + choiceHeight + imageHeight + annotationHeight,
     fixedLinesHeight > 0 ? fixedLinesHeight + annotationHeight : 0
   );
 }
@@ -1263,6 +1318,7 @@ function addSubjectiveQuestion(
   const blankLabels: string[] = [];
   const blankRightAnnotations: string[] = [];
   const images: Array<{ assetId: string; originalName?: string; rect: Rect }> = [];
+  const choiceItems: Array<{ label: string; box: Rect }> = [];
 
   if (question.style === "manual_score_grid" && question.scoreGrid?.enabled !== false) {
     scoreCells.push(...addManualScoreCells(page, block, question, questionRect.y + (activeLayoutVersion >= 2 ? 1 : 1.6), questionRect.x + questionRect.width));
@@ -1314,6 +1370,15 @@ function addSubjectiveQuestion(
     blanks.push(...placedBlanks.map((item) => item.rect));
     blankLabels.push(...placedBlanks.map((item) => item.label));
     blankRightAnnotations.push(...placedBlanks.map((item) => item.rightAnnotation || ""));
+  }
+
+  // 选择题小题：选项按列排在作答区顶部（题号、得分格由上层统一画）
+  if (question.kind === "choice") {
+    const choiceTopY = activeLayoutVersion >= 2
+      ? questionRect.y + (hasV2ScoreHeader ? 14 : 10) + annotationOffset
+      : contentRect.y + 12 + annotationOffset;
+    const choiceArea = rect(questionRect.x + 6, choiceTopY, Math.max(20, questionRect.width - 12), choiceRowHeight(question));
+    choiceItems.push(...layoutChoiceItems(question, choiceArea));
   }
 
   let imageY = contentRect.y + 12 + annotationOffset;
@@ -1378,7 +1443,8 @@ function addSubjectiveQuestion(
         annotationLines,
         blankLabelStyle: question.blanks?.labelStyle,
         blankLabelSlotWidth: maxBlankLabelWidth(question),
-        images
+        images,
+        choiceItems
       }
     ]
   });
