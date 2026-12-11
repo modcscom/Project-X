@@ -1016,7 +1016,8 @@ export function SubjectiveEditor({
                   </div>
                 )}
                 {answerBlankItems(question).map((item, blankIndex) => (
-                  <div className="grid grid-cols-[1fr_1fr_64px_60px_60px_56px_28px] items-end gap-2" key={blankIndex}>
+                  <div className="flex flex-col gap-1.5 border-b border-dashed border-border-subtle pb-2" key={blankIndex}>
+                  <div className="grid grid-cols-[1fr_1fr_64px_60px_60px_56px_28px] items-end gap-2">
                     <Field label={isFillBlankBlock ? `空${blankIndex + 1}` : "小题号"}>
                       {isFillBlankBlock ? (
                         <div className="flex h-9 items-center text-xs text-secondary-foreground">第 {blankIndex + 1} 空</div>
@@ -1107,6 +1108,38 @@ export function SubjectiveEditor({
                     >
                       <Trash2 size={14} />
                     </Button>
+                  </div>
+                  {(item.lines ?? 1) > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-1 text-[11px] text-secondary-foreground">
+                      <span className="shrink-0">各条线宽(mm)：</span>
+                      {Array.from({ length: Math.min(6, item.lines ?? 1) }, (_, lineIndex) => (
+                        <input
+                          key={lineIndex}
+                          type="number"
+                          min={8}
+                          className="h-7 w-[58px] rounded-md border border-border-subtle bg-white px-1.5 text-center text-xs"
+                          title={`第 ${lineIndex + 1} 条线长度`}
+                          value={item.lineWidths?.[lineIndex] ?? item.widthMm}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            if (!Number.isFinite(value)) return;
+                            updateAnswerBlankItems(question.id, (items) =>
+                              items.map((current, index) => {
+                                if (index !== blankIndex) return current;
+                                const widths = Array.from(
+                                  { length: Math.max(1, Math.min(6, current.lines ?? 1)) },
+                                  (_, slot) => current.lineWidths?.[slot] ?? current.widthMm
+                                );
+                                widths[lineIndex] = Math.max(8, Math.round(value));
+                                return { ...current, lineWidths: widths };
+                              })
+                            );
+                          }}
+                        />
+                      ))}
+                      <span className="shrink-0 text-[10px] text-muted">（第 1 条跟题号，后面的空按顺序排）</span>
+                    </div>
+                  )}
                   </div>
                 ))}
                 <Button variant="outline" size="sm" onClick={() =>

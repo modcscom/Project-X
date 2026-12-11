@@ -752,7 +752,8 @@ function blankLineSpecs(question: SubjectiveQuestion): BlankLineSpec[] {
       const lines = Math.max(1, Math.min(6, Math.round(item.lines ?? 1)));
       return Array.from({ length: lines }, (_, lineIndex) => ({
         label: lineIndex === 0 ? label : "",
-        widthMm: item.widthMm || fallbackWidth,
+        // 每条线可以单独设长度：lineWidths[线序]，缺省用 widthMm
+        widthMm: Math.max(8, item.lineWidths?.[lineIndex] ?? (item.widthMm || fallbackWidth)),
         heightMm: item.heightMm || fallbackHeight,
         rightAnnotation: lineIndex === 0 ? item.rightAnnotation : undefined,
         breakBefore: lineIndex === 0 ? item.breakBefore === true : false,
@@ -1183,7 +1184,9 @@ function answerBlankLabelWidth(spec: BlankLineSpec): number {
 
 function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect, topOffset = 13): PlacedBlankLine[] {
   const specs = blankLineSpecs(question);
-  const gapX = 4;
+  // 同一小题内的多个空挤一点，题与题之间留宽一点，避免「线数」把题目连成一片
+  const gapInsideGroup = 5;
+  const gapBetweenGroups = 9;
   const gapY = 4;
   const leftInset = 5;
   const usableWidth = contentRect.width - leftInset - 5;
@@ -1204,7 +1207,7 @@ function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect,
     answerBlankLabelWidth(spec) + spec.widthMm + blankAnnotationWidth(spec.rightAnnotation);
 
   groups.forEach((group) => {
-    const groupWidth = group.reduce((sum, spec, index) => sum + specWidth(spec) + (index > 0 ? gapX : 0), 0);
+    const groupWidth = group.reduce((sum, spec, index) => sum + specWidth(spec) + (index > 0 ? gapInsideGroup : 0), 0);
     const rowHasItems = x > startX;
     // 手动换行（breakBefore）或整组放不下 → 整组另起一行
     if (rowHasItems && (group[0].breakBefore || x + groupWidth > startX + usableWidth)) {
@@ -1213,12 +1216,13 @@ function layoutAnswerBlankLines(question: SubjectiveQuestion, contentRect: Rect,
       rowHeight = 0;
     }
 
-    group.forEach((spec) => {
+    group.forEach((spec, index) => {
       const labelWidth = answerBlankLabelWidth(spec);
       const annoWidth = blankAnnotationWidth(spec.rightAnnotation);
       const blankRect = rect(x + labelWidth, y, spec.widthMm, spec.heightMm);
       placed.push({ ...spec, rect: blankRect });
-      x = blankRect.x + spec.widthMm + annoWidth + gapX;
+      const gapAfter = index === group.length - 1 ? gapBetweenGroups : gapInsideGroup;
+      x = blankRect.x + spec.widthMm + annoWidth + gapAfter;
       rowHeight = Math.max(rowHeight, spec.heightMm);
     });
   });
