@@ -32,6 +32,9 @@ type PoolSummary = {
 
 const clean = (value: number) => Math.round(value * 100) / 100;
 
+/** 评分栏几何（相对阅卷舞台左上角），dock/float 共用存储格式 */
+type PanelGeometry = { x: number; y: number; width: number; height: number };
+
 /** 兼容老会话（数字 = 题块总分）与新会话（对象 = 逐小题草稿） */
 function normalizeDrafts(raw: ReviewSession["draftScores"] | null | undefined): Record<string, CropDraft> {
   const out: Record<string, CropDraft> = {};
@@ -84,20 +87,97 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
   const imageRef = useRef<HTMLDivElement>(null);
   const imageElRef = useRef<HTMLImageElement | null>(null);
 
-  // v88：评分面板改成可拖动的悬浮栏（成熟网阅软件的做法：整张卷子铺满，评分栏浮在上面随便挪）
+  // v89：评分栏两种形态——「右侧分栏」（默认，答案与评分左右分布）与「悬浮窗」
+  // 悬浮时可拖动位置，并可上下左右拉伸大小，避免挡住作答区。
   const stageRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number; rect: DOMRect } | null>(null);
-  const [panelPos, setPanelPos] = useState<{ x: number; y: number } | null>(() => {
+  const resizeRef = useRef<{ dir: string; startX: number; startY: number; geom: PanelGeometry } | null>(null);
+  const dockResizeRef = useRef<{ startX: number; width: number } | null>(null);
+  const PANEL_MIN_WIDTH = 300;
+  const PANEL_MIN_HEIGHT = 240;
+  const [panelMode, setPanelMode] = useState<"dock" | "float">(() => {
     try {
-      const raw = window.localStorage.getItem("px.gradingPanelPos");
+      const raw = window.localStorage.getItem("px.gradingPanelMode");
+      if (raw === "float" || raw === "dock") return raw;
+    } catch { /* 忽略 */ }
+    return "dock";
+  });
+  const [panelGeom, setPanelGeom] = useState<PanelGeometry | null>(() => {
+    try {
+      const raw = window.localStorage.getItem("px.gradingPanelGeom");
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as { x?: number; y?: number };
-      if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) return { x: Number(parsed.x), y: Number(parsed.y) };
+      const parsed = JSON.parse(raw) as Partial<PanelGeometry>;
+      if (
+        Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)
+        && Number.isFinite(parsed?.width) && Number.isFinite(parsed?.height)
+      ) {
+        return { x: Number(parsed.x), y: Number(parsed.y), width: Number(parsed.width), height: Number(parsed.height) };
+      }
     } catch { /* 忽略坏存档 */ }
     return null;
   });
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [dockWidth, setDockWidth] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem("px.gradingDockWidth");
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= PANEL_MIN_WIDTH) return parsed;
+    } catch { /* 忽略 */ }
+    return 380;
+  });
+
+  const persistPanel = useCallback((next: { mode?: "dock" | "float"; geom?: PanelGeometry | null; dockWidth?: number }) => {
+    try {
+      if (next.mode) window.localStorage.setItem("px.gradingPanelMode", next.mode);
+      if (next.geom !== undefined) {
+        if (next.geom) window.localStorage.setItem("px.gradingPanelGeom", JSON.stringify(next.geom));
+        else window.localStorage.removeItem("px.gradingPanelGeom");
+      }
+      if (next.dockWidth) window.localStorage.setItem("px.gradingDockWidth", String(next.dockWidth));
+    } catch { /* 存不了就算了 */ }
+  }, []);
+
+  const clampGeometry = useCallback((geometry: PanelGeometry, stageWidth: number, stageHeight: number): PanelGeometry => {
+    const width = Math.min(Math.max(geometry.width, PANEL_MIN_WIDTH), Math.max(PANEL_MIN_WIDTH, stageWidth - 8));
+    const height = Math.min(Math.max(geometry.height, PANEL_MIN_HEIGHT), Math.max(PANEL_MIN_HEIGHT, stageHeight - 8));
+    return {
+      width,
+      height,
+      x: Math.min(Math.max(0, geometry.x), Math.max(0, stageWidth - 60)),
+      y: Math.min(Math.max(0, geometry.y), Math.max(0, stageHeight - 40))
+    };
+  }, []);
+
+  // 悬浮模式首次进入：在右侧就地生成几何，之后一切都用绝对定位
+  useEffect(() => {
+    if (panelMode !== "float" || panelGeom) return;
+    const stage = stageRef.current;
+    const panel = panelRef.current;
+    if (!stage || !panel) return;
+    const stageRect = stage.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const width = panelRect.width || 380;
+    const height = Math.min(panelRect.height || 560, stageRect.height - 24);
+    setPanelGeom({
+      x: Math.max(0, stageRect.width - width - 12),
+      y: 12,
+      width,
+      height
+    });
+  }, [panelMode, panelGeom]);
+
+  // 窗口/区域变化时把悬浮窗收回可见范围
+  useEffect(() => {
+    if (panelMode !== "float") return;
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      setPanelGeom((geometry) => geometry ? clampGeometry(geometry, stage.clientWidth, stage.clientHeight) : geometry);
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [panelMode, clampGeometry]);
 
   const startPanelDrag = (event: React.PointerEvent) => {
     const stage = stageRef.current;
@@ -114,28 +194,95 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
     const panel = panelRef.current;
     if (!drag || !panel) return;
     const maxX = Math.max(0, drag.rect.width - panel.offsetWidth);
-    const maxY = Math.max(0, drag.rect.height - 48);
-    setPanelPos({
+    const maxY = Math.max(0, drag.rect.height - 40);
+    setPanelGeom((geometry) => ({
+      width: geometry?.width ?? panel.offsetWidth,
+      height: geometry?.height ?? panel.offsetHeight,
       x: Math.min(Math.max(0, event.clientX - drag.rect.left - drag.dx), maxX),
       y: Math.min(Math.max(0, event.clientY - drag.rect.top - drag.dy), maxY)
-    });
+    }));
   };
 
   const endPanelDrag = () => {
     if (!dragRef.current) return;
     dragRef.current = null;
-    setPanelPos((pos) => {
-      if (pos) {
-        try { window.localStorage.setItem("px.gradingPanelPos", JSON.stringify(pos)); } catch { /* 存不了就算了 */ }
-      }
-      return pos;
+    setPanelGeom((geometry) => {
+      if (geometry) persistPanel({ geom: geometry });
+      return geometry;
     });
   };
 
-  const resetPanelPos = () => {
-    setPanelPos(null);
+  const startPanelResize = (dir: string) => (event: React.PointerEvent) => {
+    const stage = stageRef.current;
+    const panel = panelRef.current;
+    if (!stage || !panel) return;
+    const stageRect = stage.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    resizeRef.current = {
+      dir,
+      startX: event.clientX,
+      startY: event.clientY,
+      geom: {
+        x: panelRect.left - stageRect.left,
+        y: panelRect.top - stageRect.top,
+        width: panelRect.width,
+        height: panelRect.height
+      }
+    };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  };
+
+  const resizePanel = (event: React.PointerEvent) => {
+    const resize = resizeRef.current;
+    const stage = stageRef.current;
+    if (!resize || !stage) return;
+    const stageWidth = stage.clientWidth;
+    const stageHeight = stage.clientHeight;
+    const deltaX = event.clientX - resize.startX;
+    const deltaY = event.clientY - resize.startY;
+    let { x, y, width, height } = resize.geom;
+    if (resize.dir.includes("e")) width = resize.geom.width + deltaX;
+    if (resize.dir.includes("s")) height = resize.geom.height + deltaY;
+    if (resize.dir.includes("w")) {
+      width = resize.geom.width - deltaX;
+      if (width < PANEL_MIN_WIDTH) width = PANEL_MIN_WIDTH;
+      x = resize.geom.x + resize.geom.width - width;
+    }
+    if (resize.dir.includes("n")) {
+      height = resize.geom.height - deltaY;
+      if (height < PANEL_MIN_HEIGHT) height = PANEL_MIN_HEIGHT;
+      y = resize.geom.y + resize.geom.height - height;
+    }
+    const next = clampGeometry({ x, y, width, height }, stageWidth, stageHeight);
+    setPanelGeom(next);
+  };
+
+  const endPanelResize = () => {
+    if (!resizeRef.current) return;
+    resizeRef.current = null;
+    setPanelGeom((geometry) => {
+      if (geometry) persistPanel({ geom: geometry });
+      return geometry;
+    });
+  };
+
+  const resetPanel = () => {
+    setPanelGeom(null);
     setPanelCollapsed(false);
-    try { window.localStorage.removeItem("px.gradingPanelPos"); } catch { /* 忽略 */ }
+    setDockWidth(380);
+    persistPanel({ geom: null, dockWidth: 380 });
+  };
+
+  const switchPanelMode = (mode: "dock" | "float") => {
+    setPanelMode(mode);
+    setPanelCollapsed(false);
+    if (mode === "dock") {
+      setPanelGeom(null);
+      persistPanel({ mode, geom: null });
+      return;
+    }
+    persistPanel({ mode });
   };
 
   const current = queue[currentIndex];
@@ -531,6 +678,109 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
     ? Math.round((progress.reviewedCount / progress.totalCount) * 100)
     : null;
 
+  /* ── 评分栏：分栏宽度拖拽 ── */
+  const startDockResize = (event: React.PointerEvent) => {
+    dockResizeRef.current = { startX: event.clientX, width: dockWidth };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  };
+  const resizeDock = (event: React.PointerEvent) => {
+    const state = dockResizeRef.current;
+    if (!state) return;
+    const stageWidth = stageRef.current?.clientWidth ?? window.innerWidth;
+    const maxWidth = Math.max(PANEL_MIN_WIDTH, Math.round(stageWidth * 0.7));
+    setDockWidth(Math.min(Math.max(state.width - (event.clientX - state.startX), PANEL_MIN_WIDTH), maxWidth));
+  };
+  const endDockResize = () => {
+    if (!dockResizeRef.current) return;
+    dockResizeRef.current = null;
+    persistPanel({ dockWidth });
+  };
+
+  /** 评分栏标题条：分栏时提供「悬浮」，悬浮时提供拖动、停靠、复位、收起 */
+  const panelHeader = (mode: "dock" | "float") => (
+    <div
+      {...(mode === "float"
+        ? {
+            onPointerDown: startPanelDrag,
+            onPointerMove: movePanel,
+            onPointerUp: endPanelDrag,
+            onPointerCancel: endPanelDrag
+          }
+        : {})}
+      className={cn(
+        "flex touch-none select-none items-center gap-1.5 border-b border-border-subtle bg-secondary px-2.5 py-1 text-[11px] text-muted-foreground",
+        mode === "float" && "cursor-move"
+      )}
+      title={mode === "float" ? "按住这里可以拖动评分栏，边角可拉伸大小" : undefined}
+    >
+      <GripVertical className={cn("size-3.5", mode === "dock" && "opacity-40")} aria-hidden />
+      <span>{mode === "float" ? "评分栏 · 可拖动 · 可拉伸" : "评分栏 · 可拖动宽度"}</span>
+      <div className="ml-auto flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => switchPanelMode(mode === "dock" ? "float" : "dock")}
+          className="rounded px-1.5 py-0.5 hover:bg-card hover:text-foreground"
+          title={mode === "dock" ? "改成悬浮窗（可拖动位置与大小）" : "停靠到右侧，与题目左右分布"}
+        >
+          {mode === "dock" ? "悬浮" : "停靠"}
+        </button>
+        {mode === "float" && (
+          <button
+            type="button"
+            onClick={resetPanel}
+            className="rounded px-1.5 py-0.5 hover:bg-card hover:text-foreground"
+          >
+            复位
+          </button>
+        )}
+        {mode === "float" && (
+          <button
+            type="button"
+            onClick={() => setPanelCollapsed((value) => !value)}
+            aria-label={panelCollapsed ? "展开评分栏" : "收起评分栏"}
+            className="rounded p-0.5 hover:bg-card hover:text-foreground"
+          >
+            {panelCollapsed ? <Maximize2 className="size-3.5" /> : <Minimize2 className="size-3.5" />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const scorePanel = (
+    <MarkingScorePanel
+      questions={questions}
+      perQuestion={perQuestion}
+      activeQuestion={activeQuestion}
+      onActiveQuestion={setActiveQuestion}
+      scores={draft?.questions ?? {}}
+      onQuestionScore={handleQuestionScore}
+      blockScore={blockScore}
+      onBlockScore={handleBlockScore}
+      maxScore={panelMaxScore}
+      hasHalfPoint={current?.hasHalfPoint === 1}
+      deductMode={deductMode}
+      onDeductModeChange={(value) => {
+        setDeductMode(value);
+        if (current) {
+          const nextDraft: CropDraft = {
+            ...(drafts[current.id] ?? { questions: {} }),
+            mode: value ? "deduct" : "score"
+          };
+          const next = { ...drafts, [current.id]: nextDraft };
+          setDrafts(next);
+          saveSession(currentIndex, next, current.id);
+        }
+      }}
+      scopeActive={scopeActive}
+      saving={saving}
+      canSubmit={Boolean(current) && !current?.reviewIssue && hasEnteredScore}
+      onSubmit={() => void handleSubmit()}
+      error={error ? { message: error, tone: errorTone === "success" ? "success" : "error" } : null}
+      disabled={Boolean(current?.reviewIssue)}
+    />
+  );
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       {/* 顶栏 */}
@@ -599,9 +849,12 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
       </header>
 
       {/* 主体 — 作答区铺满，评分栏是可拖动的悬浮窗 */}
-      <div ref={stageRef} className="relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={stageRef}
+        className={cn("relative min-h-0 flex-1 overflow-hidden", panelMode === "dock" && "flex")}
+      >
         {/* 作答图 */}
-        <section className="flex h-full min-h-0 flex-col overflow-hidden bg-secondary">
+        <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-secondary">
           {/* 页码切换 + 批改范围提示 */}
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             {parts && parts.length > 1 && parts.map((image, index) => (
@@ -710,82 +963,72 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           </div>
         </section>
 
-        {/* 评分悬浮栏：拖动顶部把手工位，位置记在本机，点「复位」回右上角 */}
-        <div
-          ref={panelRef}
-          className="absolute z-30 flex w-[380px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
-          style={{
-            ...(panelPos ? { left: panelPos.x, top: panelPos.y } : { right: 12, top: 12 }),
-            maxHeight: panelPos ? `calc(100% - ${panelPos.y}px - 8px)` : "calc(100% - 24px)"
-          }}
-        >
-          <div
-            onPointerDown={startPanelDrag}
-            onPointerMove={movePanel}
-            onPointerUp={endPanelDrag}
-            onPointerCancel={endPanelDrag}
-            className="flex cursor-move touch-none select-none items-center gap-1.5 border-b border-border-subtle bg-secondary px-2.5 py-1 text-[11px] text-muted-foreground"
-            title="按住这里可以拖动评分栏"
+        {/* 评分栏：默认「右侧分栏」与题目左右分布，也可以切成悬浮窗自由拖动/拉伸 */}
+        {panelMode === "dock" ? (
+          <aside
+            className="relative flex h-full min-h-0 shrink-0 flex-col border-l border-border-subtle bg-card"
+            style={{ width: dockWidth }}
           >
-            <GripVertical className="size-3.5" aria-hidden />
-            <span>评分栏 · 可拖动</span>
-            <div className="ml-auto flex items-center gap-1">
-              <button
-                type="button"
-                onClick={resetPanelPos}
-                className="rounded px-1.5 py-0.5 hover:bg-card hover:text-foreground"
-              >
-                复位
-              </button>
-              <button
-                type="button"
-                onClick={() => setPanelCollapsed((value) => !value)}
-                aria-label={panelCollapsed ? "展开评分栏" : "收起评分栏"}
-                className="rounded p-0.5 hover:bg-card hover:text-foreground"
-              >
-                {panelCollapsed ? <Maximize2 className="size-3.5" /> : <Minimize2 className="size-3.5" />}
-              </button>
-            </div>
-          </div>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="拖动调整评分栏宽度"
+              title="拖动调整评分栏宽度"
+              onPointerDown={startDockResize}
+              onPointerMove={resizeDock}
+              onPointerUp={endDockResize}
+              onPointerCancel={endDockResize}
+              className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize touch-none bg-transparent hover:bg-primary/30"
+            />
+            {panelHeader("dock")}
+            <div className="flex min-h-0 flex-1 flex-col">{scorePanel}</div>
+          </aside>
+        ) : (
+          <div
+            ref={panelRef}
+            className="absolute z-30 flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
+            style={panelGeom
+              ? {
+                  left: panelGeom.x,
+                  top: panelGeom.y,
+                  width: panelGeom.width,
+                  ...(panelCollapsed ? {} : { height: panelGeom.height })
+                }
+              : { right: 12, top: 12, width: 380, maxHeight: "calc(100% - 24px)" }}
+          >
+            {panelHeader("float")}
+            {!panelCollapsed && <div className="flex min-h-0 flex-1 flex-col">{scorePanel}</div>}
 
-          {!panelCollapsed && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <MarkingScorePanel
-                questions={questions}
-                perQuestion={perQuestion}
-                activeQuestion={activeQuestion}
-                onActiveQuestion={setActiveQuestion}
-                scores={draft?.questions ?? {}}
-                onQuestionScore={handleQuestionScore}
-                blockScore={blockScore}
-                onBlockScore={handleBlockScore}
-                maxScore={panelMaxScore}
-                hasHalfPoint={current?.hasHalfPoint === 1}
-                deductMode={deductMode}
-                onDeductModeChange={(value) => {
-                  setDeductMode(value);
-                  if (current) {
-                    const nextDraft: CropDraft = {
-                      ...(drafts[current.id] ?? { questions: {} }),
-                      mode: value ? "deduct" : "score"
-                    };
-                    const next = { ...drafts, [current.id]: nextDraft };
-                    setDrafts(next);
-                    saveSession(currentIndex, next, current.id);
-                  }
-                }}
-                scopeActive={scopeActive}
-                saving={saving}
-                canSubmit={Boolean(current) && !current?.reviewIssue && hasEnteredScore}
-                onSubmit={() => void handleSubmit()}
-                error={error ? { message: error, tone: errorTone === "success" ? "success" : "error" } : null}
-                disabled={Boolean(current?.reviewIssue)}
+            {!panelCollapsed && ([
+              { dir: "n", cls: "inset-x-3 -top-1 h-2 cursor-ns-resize" },
+              { dir: "s", cls: "inset-x-3 -bottom-1 h-2 cursor-ns-resize" },
+              { dir: "e", cls: "-right-1 inset-y-3 w-2 cursor-ew-resize" },
+              { dir: "w", cls: "-left-1 inset-y-3 w-2 cursor-ew-resize" },
+              { dir: "ne", cls: "-right-1 -top-1 size-3 cursor-nesw-resize" },
+              { dir: "nw", cls: "-left-1 -top-1 size-3 cursor-nwse-resize" },
+              { dir: "se", cls: "-right-1 -bottom-1 size-3 cursor-nwse-resize" },
+              { dir: "sw", cls: "-left-1 -bottom-1 size-3 cursor-nesw-resize" }
+            ] as const).map((handle) => (
+              <div
+                key={handle.dir}
+                role="separator"
+                aria-label={`调整评分栏大小（${handle.dir}）`}
+                onPointerDown={startPanelResize(handle.dir)}
+                onPointerMove={resizePanel}
+                onPointerUp={endPanelResize}
+                onPointerCancel={endPanelResize}
+                className={cn("absolute z-10 touch-none", handle.cls)}
               />
-            </div>
-          )}
-        </div>
+            ))}
+
+            {!panelCollapsed && (
+              <div className="pointer-events-none absolute bottom-0 right-0 z-10 m-0.5 text-muted-foreground/40">
+                <GripVertical className="size-3" aria-hidden />
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
-
