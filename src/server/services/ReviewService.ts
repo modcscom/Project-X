@@ -118,10 +118,20 @@ export async function listReviewBlocks(
   // 两方言的写法无法统一；改为独立查询按 (block_id, question_number) 聚合后在内存合并。
   const maxScoreByBlock = await loadBlockMaxScores(examId, db);
   const hasHalfPoint = await loadHalfPointRule(examId, db);
+  // v92：切块的 block_title 可能为空（旧数据/复制答题卡留下的块），回退到答题卡题块标题，
+  // 不要再把内部块 id（subj_je1qpb8）直接显示给老师。
+  const titleByBlock = new Map<string, string>();
+  const exam = await db.get("SELECT card_id FROM exams WHERE id = ?", examId) as { card_id: string | null } | undefined;
+  if (exam?.card_id) {
+    const card = await new CardRepository(db).findById(exam.card_id).catch(() => null);
+    for (const block of card?.bodyBlocks ?? []) {
+      if (block.title) titleByBlock.set(block.id, block.title);
+    }
+  }
 
   return rows.map((row) => ({
     blockId: row.blockId,
-    blockTitle: row.blockTitle ?? row.blockId,
+    blockTitle: row.blockTitle ?? titleByBlock.get(row.blockId) ?? row.blockId,
     blockType: row.blockType,
     totalCount: Number(row.totalCount),
     pendingCount: Number(row.pendingCount),

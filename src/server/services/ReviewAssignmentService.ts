@@ -129,6 +129,14 @@ export async function createAssignments(
   db: DbAdapter = getMysqlDb(),
   options: AssignmentScopeOptions = {}
 ): Promise<ReviewAssignment[]> {
+  // v92：客观题块（选择题）由系统识别自动判分，不存在人工阅卷工作量，禁止分配
+  const blockTypeRow = await db.get(
+    `SELECT MAX(block_type) AS blockType FROM answer_block_crops WHERE exam_id = ? AND block_id = ?`,
+    examId, blockId
+  ) as { blockType: string | null } | undefined;
+  if (blockTypeRow?.blockType === "objective") {
+    throw new Error("客观题由系统识别自动判分，无需分配人工阅卷");
+  }
   // 获取该考试的全部学生
   const studentRows = await db.all(
     `SELECT DISTINCT ss.student_id

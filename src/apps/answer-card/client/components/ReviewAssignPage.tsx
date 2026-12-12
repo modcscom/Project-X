@@ -68,11 +68,17 @@ export function ReviewAssignPage({ examId }: Props) {
     fetchJson<{ blocks: ReviewBlockSummary[] }>(`/api/review/exams/${examId}/blocks`)
       .then(({ blocks }) => {
         setBlocks(blocks);
-        setSelectedBlockId(blocks[0]?.blockId ?? "");
+        // v92：客观题由系统自动识别判分，不进入人工阅卷分配
+        const gradable = blocks.filter((block) => block.blockType !== "objective");
+        setSelectedBlockId(gradable[0]?.blockId ?? "");
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [examId]);
+
+  /** 可人工批阅的题块（主观题）；客观题 OMR 自动判分，不需要分配 */
+  const gradableBlocks = blocks.filter((block) => block.blockType !== "objective");
+  const objectiveBlocks = blocks.filter((block) => block.blockType === "objective");
 
   // 加载教师列表：失败或无候选时必须说清原因，不能留一个点开是空的下拉
   const [teachersError, setTeachersError] = useState("");
@@ -260,11 +266,15 @@ export function ReviewAssignPage({ examId }: Props) {
         </Button>
       </div>
 
-      {blocks.length === 0 ? (
+      {gradableBlocks.length === 0 ? (
         <EmptyState
           icon={<Users />}
-          title="暂无可分配题块"
-          description="本场考试尚未生成网阅题块，请先完成扫描与切块。"
+          title="没有需要人工阅卷的题块"
+          description={
+            objectiveBlocks.length > 0
+              ? "本场考试的题块均为客观题，已由系统识别自动判分，无需分配阅卷。"
+              : "本场考试尚未生成网阅题块，请先完成扫描与切块。"
+          }
         />
       ) : (
         <>
@@ -279,13 +289,18 @@ export function ReviewAssignPage({ examId }: Props) {
                 <SelectValue placeholder="选择题块..." />
               </SelectTrigger>
               <SelectContent>
-                {blocks.map((b) => (
+                {gradableBlocks.map((b) => (
                   <SelectItem key={b.blockId} value={b.blockId}>
                     {b.blockTitle} （待批 {b.pendingCount}/{b.totalCount}）
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {objectiveBlocks.length > 0 && (
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                客观题块（{objectiveBlocks.map((b) => b.blockTitle).join("、")}）由系统识别自动判分，无需分配阅卷。
+              </p>
+            )}
           </Field>
 
           {/* 已有分配 */}

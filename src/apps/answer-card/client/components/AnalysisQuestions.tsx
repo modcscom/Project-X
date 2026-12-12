@@ -78,7 +78,7 @@ export function AnalysisQuestions({ questions, bands, onRowClick }: Props) {
         sortDescFirst: true,
         sortingFn: (a, b) =>
           String(a.original.questionType).localeCompare(String(b.original.questionType), "zh"),
-        meta: { widthClass: "w-16" },
+        meta: { widthClass: "w-28" },
         cell: ({ row }) => <span className="text-muted-foreground">{row.original.questionType}</span>,
       },
       {

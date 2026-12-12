@@ -545,11 +545,81 @@ export class AnalysisRepository {
     return m;
   }
 
+  /**
+   * 题号 → 具体题型（v92）。
+   *
+   * 老师看成绩分析时要的是「这道题是什么题」，而不是「主观/客观」这种实现层面的分类。
+   * 依据答题卡题块给出：
+   *  · 客观题块优先用逐题配置的 mode（单选 / 多选 / 不定项），没有逐题配置就用块级 mode；
+   *  · 主观题块从块标题里取题型关键词（填空题 / 作图题 / 实验探究题 / 综合应用题…），
+   *    取不到时退回块标题去掉序号与括号说明后的文字。
+   */
+  private async getQuestionTypeLabels(examId: number): Promise<Map<number, string>> {
+    const labels = new Map<number, string>();
+    const exam = await this.db.get(`SELECT card_id FROM exams WHERE id = ?`, examId) as { card_id: string | null } | undefined;
+    if (!exam?.card_id) return labels;
+    const card = await new CardRepository(this.db).findById(exam.card_id).catch(() => null);
+    const modeLabel: Record<string, string> = {
+      single: "单选题",
+      multiple: "多选题",
+      indefinite: "不定项选择题"
+    };
+    const KEYWORDS: Array<[RegExp, string]> = [
+      [/不定项/, "不定项选择题"],
+      [/多选/, "多选题"],
+      [/单选/, "单选题"],
+      [/填空/, "填空题"],
+      [/作图|画图/, "作图题"],
+      [/实验|探究/, "实验探究题"],
+      [/综合应用|综合/, "综合应用题"],
+      [/计算/, "计算题"],
+      [/解答/, "解答题"],
+      [/简答/, "简答题"],
+      [/阅读/, "阅读题"],
+      [/作文|写作/, "作文题"],
+      [/选择/, "选择题"]
+    ];
+    const titleType = (title: string | null | undefined): string | null => {
+      if (!title) return null;
+      const plain = title.replace(/^[一二三四五六七八九十]+、/, "").replace(/（[^）]*）/g, "").trim();
+      for (const [pattern, label] of KEYWORDS) {
+        if (pattern.test(plain)) return label;
+      }
+      return plain || null;
+    };
+    for (const block of card?.bodyBlocks ?? []) {
+      if (block.type === "objective") {
+        const perQuestion = new Map<number, string>();
+        for (const question of block.questions ?? []) {
+          const label = question.mode ? modeLabel[question.mode] : undefined;
+          if (label) perQuestion.set(Number(question.questionNumber), label);
+        }
+        const blockLabel = modeLabel[block.mode] ?? "选择题";
+        const start = Number(block.questionStart ?? 0);
+        const count = Number(block.questionCount ?? 0);
+        for (let i = 0; i < count; i += 1) {
+          const number = start + i;
+          labels.set(number, perQuestion.get(number) ?? blockLabel);
+        }
+        continue;
+      }
+      const label = titleType(block.title) ?? "主观题";
+      for (const question of block.questions ?? []) {
+        const number = Number(question.number);
+        if (Number.isFinite(number)) labels.set(number, label);
+      }
+    }
+    return labels;
+  }
+
   /** 计算逐题分析（含难度 P 与区分度 D），D 的分组基准由 totalsMap 决定 */
   private async computeQuestionAnalysis(examId: number, c: { join: string; where: string; params: unknown[] }, totalsMap: Map<number, number>): Promise<QuestionAnalysisItem[]> {
     const thresholds = await getAnalysisThresholds();
     const tiers = thresholds.errorTiers;
     const lowRatio = thresholds.subjectiveLowScoreRatio;
+    // v92：题型写成具体类型（单选题/多选题/作图题/实验探究题/填空题/综合应用题…），
+    // 只写「主观/客观」对老师没有信息量。
+    const typeLabels = await this.getQuestionTypeLabels(examId);
     const rows = await this.db.all(`SELECT qs.question_number, qs.score_type as question_type, ROUND(AVG(qs.score), 1) as avgScore, MAX(qs.max_score) as maxScore, COUNT(*) as totalCount, SUM(CASE WHEN qs.score >= qs.max_score THEN 1 ELSE 0 END) as correctCount, SUM(CASE WHEN qs.score < qs.max_score THEN 1 ELSE 0 END) as objectiveErrorCount, SUM(CASE WHEN qs.score < qs.max_score * ? THEN 1 ELSE 0 END) as subjectiveLowScoreCount FROM question_scores qs ${c.join} WHERE qs.exam_id = ? ${c.where} GROUP BY qs.question_number, qs.score_type ORDER BY CASE WHEN MAX(qs.max_score) > 0 THEN AVG(qs.score) / MAX(qs.max_score) ELSE 1 END ASC`, lowRatio, examId, ...c.params) as any[];
     // 逐学生小题得分（用于区分度极端组法）
     const qsRows = await this.db.all(`SELECT qs.student_id, qs.question_number, qs.score_type, qs.score FROM question_scores qs ${c.join} WHERE qs.exam_id = ? ${c.where}`, examId, ...c.params) as Array<{ student_id: number; question_number: number; score_type: string; score: number }>;
@@ -582,7 +652,7 @@ export class AnalysisRepository {
       }
       return {
         questionNumber: String(r.question_number),
-        questionType: isObj ? "客观" : "主观",
+        questionType: typeLabels.get(Number(r.question_number)) ?? (isObj ? "客观题" : "主观题"),
         scoreRate: r.maxScore > 0 ? Math.round((r.avgScore / r.maxScore) * 100) : 0,
         correctRate: isObj && r.totalCount > 0 ? Math.round((r.correctCount / r.totalCount) * 100) : null,
         avgScore: r.avgScore,
