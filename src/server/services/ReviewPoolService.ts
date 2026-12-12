@@ -120,6 +120,45 @@ export function isClaimableForAssignedSet(
   return isPostFirstRound(crop);
 }
 
+/**
+ * v91：某教师是否已提交过这份卷子里「属于他的范围」。
+ *
+ * 分段批改把填空题块 1-6 题拆成 [1,2]/[3,4]/[5,6] 分给三位教师时，整块切图只有一张：
+ * 教师 57 提交完 [1,2] 后，切块状态仍是 pending（3-6 题还没批），于是这张卷子又回到
+ * 池子里被他自己领到——打开就是一份「已给分、一提交就报『该范围已提交过』」的死卷。
+ * 这里按 `review_scope_scores` 里本人的提交记录判断：本人范围已交，这份卷子对他即完成。
+ * 回评轮次（review_round > 0）不受此限，那时本来就要重新打分。
+ */
+async function submittedScopeOf(
+  db: DbAdapter,
+  examId: number,
+  blockId: string,
+  teacherId: number,
+  cropId: string,
+  studentId: number | null | undefined
+): Promise<{ score: number | null; questionScope: string | null } | null> {
+  const row = await db.get<{ score: number | null; question_scope: string | null }>(
+    `SELECT score, question_scope FROM review_scope_scores
+     WHERE exam_id = ? AND block_id = ? AND reviewer_id = ?
+       AND (crop_id = ? OR student_id = ?)
+     LIMIT 1`,
+    examId, blockId, teacherId, cropId, studentId ?? -1
+  );
+  return row ? { score: row.score, questionScope: row.question_scope } : null;
+}
+
+/** 已提交范围的中文说明：「[1,2] 段已提交 2 分」 */
+function submittedScopeText(scope: { score: number | null; questionScope: string | null } | null): string {
+  let numbers: string[] = [];
+  try {
+    const parsed: unknown = scope?.questionScope ? JSON.parse(scope.questionScope) : null;
+    if (Array.isArray(parsed)) numbers = parsed.map(String);
+  } catch { /* 脏数据只影响文案，不影响判定 */ }
+  const range = numbers.length > 0 ? `第 ${numbers.join("、")} 题` : "本范围";
+  const score = scope?.score != null ? `（${Number(scope.score)} 分）` : "";
+  return `${range}${score}已提交`;
+}
+
 /** SQL 版「离开首评队列」判定，与 `isPostFirstRound` 同口径（领取候选在库里就要收敛，不能整块捞回内存） */
 function postFirstRoundSqlClause(): string {
   return "(answer_block_crops.review_round > 0 OR answer_block_crops.status IN ('pending','disputed'))";
@@ -326,6 +365,29 @@ export async function getPoolSummary(
   }
 
   const assignments = await getAssignmentsByBlock(examId, blockId, db);
+  // v91：分段批改（题块拆成若干小题范围分给不同教师）时，「已完成」的单位是「范围」而不是切图：
+  // 一张切图 1-6 题拆 [1,2]/[3,4]/[5,6]，只有三条范围记录全交齐，切块才算 reviewed。
+  // 若不按范围统计，教师交完自己那段后，进度条仍显示 0/1（0%），看起来像没人批。
+  const scopeTotals = await db.get<{ cnt: number | null }>(
+    `SELECT SUM(student_count) AS cnt FROM review_assignments
+     WHERE exam_id = ? AND block_id = ? AND question_scope IS NOT NULL`,
+    examId, blockId
+  );
+  const scopeTotal = Number(scopeTotals?.cnt ?? 0);
+  const scopeReviewedRow = await db.get<{ cnt: number | null }>(
+    `SELECT COUNT(*) AS cnt FROM review_scope_scores WHERE exam_id = ? AND block_id = ?`,
+    examId, blockId
+  );
+  const scopeReviewed = Number(scopeReviewedRow?.cnt ?? 0);
+  const scopeByTeacher = await db.all<{ teacher_id: number; cnt: number }>(
+    `SELECT reviewer_id AS teacher_id, COUNT(*) AS cnt FROM review_scope_scores
+     WHERE exam_id = ? AND block_id = ? AND reviewer_id IS NOT NULL
+     GROUP BY reviewer_id`,
+    examId, blockId
+  );
+  const scopeReviewedByTeacher = new Map<number, number>(
+    scopeByTeacher.map((row) => [Number(row.teacher_id), Number(row.cnt ?? 0)])
+  );
   const assignmentSummaries: ReviewPoolSummary["assignments"] = [];
   for (const assignment of assignments) {
     let claimed = 0;
@@ -337,6 +399,8 @@ export async function getPoolSummary(
         if (history.some((review) => review.reviewerId === assignment.teacherId)) reviewed += 1;
       } catch { /* malformed legacy history does not count as completed */ }
     }
+    // 范围提交也是「已阅」：取两者较大值，避免同一份卷子被算两次
+    reviewed = Math.max(reviewed, scopeReviewedByTeacher.get(assignment.teacherId) ?? 0);
     assignmentSummaries.push({
       teacherId: assignment.teacherId,
       teacherName: assignment.teacherName,
@@ -346,6 +410,7 @@ export async function getPoolSummary(
     });
   }
 
+  const scoped = scopeTotal > 0;
   return {
     examId,
     blockId,
@@ -356,7 +421,11 @@ export async function getPoolSummary(
     disputedCount,
     pendingCount,
     myClaimedCount,
-    assignments: assignmentSummaries
+    assignments: assignmentSummaries,
+    // 分段批改按「范围」统计；整块批改仍按「份」
+    unitLabel: scoped ? "范围" : "份",
+    unitTotal: scoped ? scopeTotal : totalCount,
+    unitReviewed: scoped ? scopeReviewed : reviewedCount
   };
 }
 
@@ -364,10 +433,28 @@ export async function getPoolSummary(
 export async function getPoolEntries(
   examId: number,
   blockId: string,
-  options: { claimedBy?: number; assignedStudentIds?: Set<number> | null } = {},
+  options: { claimedBy?: number; assignedStudentIds?: Set<number> | null; viewerId?: number } = {},
   db: DbAdapter = getMysqlDb()
 ): Promise<ReviewPoolEntry[]> {
   let crops = await listReviewBlockCrops({ examId, blockId }, db);
+  // v91：本人已提交范围的卷子不再出现在清单里。
+  // 分段批改（1-6 题拆 [1,2]/[3,4]/[5,6]）时整块只有一张切图，教师交完自己那段后
+  // 切块仍是 pending，若不排除，他会在「我的待阅」里一直看到这份已批完的卷子。
+  if (options.viewerId != null) {
+    const submitted = await db.all<{ crop_id: string | null; student_id: number }>(
+      `SELECT s.crop_id, s.student_id FROM review_scope_scores s
+       WHERE s.exam_id = ? AND s.block_id = ? AND s.reviewer_id = ?`,
+      examId, blockId, options.viewerId
+    );
+    if (submitted.length > 0) {
+      const cropIds = new Set(submitted.map((row) => row.crop_id).filter((id): id is string => Boolean(id)));
+      const studentIds = new Set(submitted.map((row) => Number(row.student_id)));
+      crops = crops.filter((crop) =>
+        Number(crop.reviewRound ?? 0) > 0
+        || (!cropIds.has(crop.id) && !studentIds.has(Number(crop.studentId)))
+      );
+    }
+  }
   // 安全 R15：池子列表带学生姓名/学号，逐生分配的教师只应看到自己那部分；
   // PR #312 CR1：待复核的卷子对他同样可领，清单必须一起显示，否则「能领到却看不见」。
   if (options.assignedStudentIds) {
@@ -462,7 +549,7 @@ export async function claimNextPaper(
     // 把本人尚未开评的首评工作量挤到队尾（切片分工的本意）。
     const orderAffinity = inSliceSql ? `(${inSliceSql}) DESC, ` : "";
     const candidates = await tx.all(
-      `SELECT id, status, score_breakdown FROM answer_block_crops
+      `SELECT id, status, score_breakdown, student_id, review_round FROM answer_block_crops
        WHERE exam_id = ? AND block_id = ? AND ${reviewUnitPredicate("answer_block_crops")} AND ${statusClause()} AND claimed_by IS NULL ${classFilter} ${assignedFilter}
        ORDER BY ${orderAffinity}student_number, page_number, segment_index`,
       examId,
@@ -470,7 +557,7 @@ export async function claimNextPaper(
       ...classParams,
       ...assignedParams,
       ...(assignedIds && assignedIds.size > 0 ? [...assignedIds] : [])
-    ) as Array<PoolReviewHistory & { id: string }>;
+    ) as Array<PoolReviewHistory & { id: string; student_id: number | null; review_round: number | null }>;
     let candidate;
     let unavailable: string | undefined;
     const essays = await loadEssayReviews(tx, examId, blockId);
@@ -479,6 +566,11 @@ export async function claimNextPaper(
       if (essay && essay.unit.id !== item.id) continue;
       const issue = essayReviewIssue(essay, item.id);
       if (issue) { unavailable = issue; continue; }
+      // v91：本人范围已提交的分段卷不再发给本人（否则打开就撞「该范围已提交过」）
+      if (Number(item.review_round ?? 0) === 0) {
+        const scope = await submittedScopeOf(tx, examId, blockId, teacherId, item.id, item.student_id);
+        if (scope) { unavailable = `${submittedScopeText(scope)}，本卷属于你的部分已批完`; continue; }
+      }
       if (await mayClaimAgain(item, examId, blockId, teacherId, tx)) { candidate = item; break; }
     }
     if (!candidate) throw new ReviewPoolError(unavailable ?? "试卷池暂无可用试卷");
@@ -541,6 +633,13 @@ export async function claimSpecificPaper(
     // 已评过的人不能再领（含自己首评后的复核轮次），复核由题块内的其他人承接
     if (existing && !await mayClaimAgain(existing, examId, blockId, teacherId, tx)) {
       throw new ReviewPoolError("您已批阅过该试卷，不能重复领取");
+    }
+    // v91：分段批改下本人范围已提交的卷子直接说清楚，不要放进批改台再报错
+    if (existing && Number(existing.review_round ?? 0) === 0) {
+      const scope = await submittedScopeOf(tx, examId, blockId, teacherId, cropId, existing.student_id);
+      if (scope) {
+        throw new ReviewPoolError(`${submittedScopeText(scope)}，其余范围由其他教师批改；需要改分请走「回评复核」`);
+      }
     }
     // PR #312 CR1：待复核卷子跨切片可领，范围判定与自动领取共用同一谓词，两条路径不会走出两套规则
     if (existing && !isClaimableForAssignedSet(

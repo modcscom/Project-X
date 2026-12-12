@@ -28,6 +28,10 @@ type PoolSummary = {
   claimedCount: number;
   pendingCount?: number;
   myClaimedCount?: number;
+  /** v91：分段批改按「范围」统计（unitLabel/unitTotal/unitReviewed 由服务端给出） */
+  unitLabel?: "范围" | "份";
+  unitTotal?: number;
+  unitReviewed?: number;
 };
 
 const clean = (value: number) => Math.round(value * 100) / 100;
@@ -673,9 +677,13 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
     );
   }
 
-  const pendingCount = progress ? Math.max(0, progress.totalCount - progress.reviewedCount) : null;
-  const progressPercent = progress && progress.totalCount > 0
-    ? Math.round((progress.reviewedCount / progress.totalCount) * 100)
+  // v91：分段批改按「范围」统计，整块批改按「份」——服务端给 unitX 时以它为准
+  const unitLabel = progress?.unitLabel ?? "份";
+  const unitTotal = progress?.unitTotal ?? progress?.totalCount ?? 0;
+  const unitReviewed = progress?.unitReviewed ?? progress?.reviewedCount ?? 0;
+  const pendingCount = progress ? Math.max(0, unitTotal - unitReviewed) : null;
+  const progressPercent = progress && unitTotal > 0
+    ? Math.round((unitReviewed / unitTotal) * 100)
     : null;
 
   /* ── 评分栏：分栏宽度拖拽 ── */
@@ -823,8 +831,9 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
             <div className="hidden items-center gap-2 rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1 sm:flex">
               <div className="text-right">
                 <div className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-                  已阅 <span className="font-semibold text-foreground">{progress.reviewedCount}</span>
-                  <span className="mx-0.5">/</span>{progress.totalCount}
+                  已阅 <span className="font-semibold text-foreground">{unitReviewed}</span>
+                  <span className="mx-0.5">/</span>{unitTotal}
+                  <span className="ml-1">{unitLabel}</span>
                   <span className="ml-1.5">剩余 {pendingCount}</span>
                 </div>
                 <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-secondary">

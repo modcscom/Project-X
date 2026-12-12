@@ -894,18 +894,38 @@ async function submitScopedCropScores(
 
   await db.transaction(async (tx) => {
     const dup = await tx.get(
-      "SELECT id FROM review_scope_scores WHERE exam_id = ? AND student_id = ? AND block_id = ? AND assignment_id = ?",
+      "SELECT id, reviewer_id FROM review_scope_scores WHERE exam_id = ? AND student_id = ? AND block_id = ? AND assignment_id = ?",
       examId, studentId, blockId, assignment.id
-    ) as { id: number } | undefined;
-    if (dup) throw new ReviewValidationError("该范围的分数已提交过，如需修改请联系管理员");
+    ) as { id: number; reviewer_id: number | null } | undefined;
+    // v91：本人范围内的分数允许在本题块终评前改写自己的（打错一个数不该被永久锁死，
+    // 也不该让老师在批改台里反复撞「已提交过」）。他人范围、已终评（reviewed）与
+    // 回评轮次（review_round > 0）仍按原规则拒绝，改分走「回评复核」。
+    const cropState = await tx.get(
+      "SELECT status, review_round FROM answer_block_crops WHERE id = ?",
+      params.cropId
+    ) as { status: string | null; review_round: number | null } | undefined;
+    const selfRewritable = Boolean(dup)
+      && Number(dup!.reviewer_id) === params.userId
+      && Number(cropState?.review_round ?? 0) === 0
+      && cropState?.status !== "reviewed";
+    if (dup && !selfRewritable) throw new ReviewValidationError("该范围的分数已提交过，如需修改请联系管理员");
 
-    await tx.run(
-      `INSERT INTO review_scope_scores
-         (exam_id, student_id, block_id, assignment_id, crop_id, question_scope, score, max_score, reviewer_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      examId, studentId, blockId, assignment.id, params.cropId,
-      JSON.stringify(ctx.scopeNumbers), rounded, rangeMax, params.userId
-    );
+    if (dup) {
+      await tx.run(
+        `UPDATE review_scope_scores
+         SET crop_id = ?, question_scope = ?, score = ?, max_score = ?, reviewer_id = ?
+         WHERE id = ?`,
+        params.cropId, JSON.stringify(ctx.scopeNumbers), rounded, rangeMax, params.userId, dup.id
+      );
+    } else {
+      await tx.run(
+        `INSERT INTO review_scope_scores
+           (exam_id, student_id, block_id, assignment_id, crop_id, question_scope, score, max_score, reviewer_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        examId, studentId, blockId, assignment.id, params.cropId,
+        JSON.stringify(ctx.scopeNumbers), rounded, rangeMax, params.userId
+      );
+    }
 
     // 逐题写分：题号用本题真实题号，满分用本题卷面分值
     for (const questionNumber of scopeNumbers) {

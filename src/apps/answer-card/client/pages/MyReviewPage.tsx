@@ -63,6 +63,8 @@ interface TeacherProgress {
 interface BlockProgress {
   blockId: string; blockTitle: string; blockType: string | null;
   total: number; pending: number; reviewed: number; disputed: number; percent: number;
+  /** 分段批改的题块按「范围」统计，其余按「份」 */
+  unitLabel?: "份" | "范围";
   teachers: TeacherProgress[]; myPending: number; myReviewed: number;
 }
 interface ExamProgress {
@@ -352,7 +354,7 @@ export function MyReviewPage() {
                         <TableRow key={block.blockId}>
                           <TableCell className="font-medium">{block.blockTitle}</TableCell>
                           <TableCell>{block.blockType === "objective" ? "客观题" : "主观题"}</TableCell>
-                          <TableCell>{block.reviewed} / {block.total}{block.disputed > 0 ? `（争议 ${block.disputed}）` : ""}</TableCell>
+                          <TableCell>{block.reviewed} / {block.total} {block.unitLabel === "范围" ? "范围" : "份"}{block.disputed > 0 ? `（争议 ${block.disputed}）` : ""}</TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <Progress value={block.percent} className="w-28" />

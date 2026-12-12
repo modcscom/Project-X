@@ -62,7 +62,9 @@ router.get(
         blockId,
         {
           ...(mine && teacherId ? { claimedBy: teacherId } : {}),
-          ...(assignedIds ? { assignedStudentIds: assignedIds } : {})
+          ...(assignedIds ? { assignedStudentIds: assignedIds } : {}),
+          // v91：本人已提交范围的卷子不再列出（分段批改下切块仍是 pending，否则「我的待阅」清不掉）
+          ...(teacherId ? { viewerId: Number(teacherId) } : {})
         }
       );
       // 分配若缩小到块内指定小题，把范围/满分/半分规则带到阅卷面板

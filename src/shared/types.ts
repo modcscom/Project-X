@@ -622,6 +622,13 @@ export type ReviewPoolSummary = {
   pendingCount: number;
   /** 当前用户已领取数 */
   myClaimedCount: number;
+  /**
+   * v91：分段批改（题块拆成若干小题范围分给不同教师）时，完成情况的单位是「范围」而非「份」。
+   * unitLabel 给出单位文案（"范围" / "份"），unitTotal / unitReviewed 是按该单位统计的数。
+   */
+  unitLabel?: "范围" | "份";
+  unitTotal?: number;
+  unitReviewed?: number;
   assignments: Array<{
     teacherId: number;
     teacherName?: string;

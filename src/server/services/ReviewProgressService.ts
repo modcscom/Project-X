@@ -18,6 +18,12 @@ export interface BlockProgressRow {
   disputed: number;
   unclaimed: number;
   percent: number;
+  /** v91：题块被拆成小题范围分给不同教师时，total/reviewed 的单位是「范围」，不是「份」 */
+  unitLabel: "份" | "范围";
+  /** 该题块的分段分配量（各教师 student_count 之和） */
+  scopeTotal: number;
+  /** 已提交的范围数 */
+  scopeReviewed: number;
   teachers: Array<{
     teacherId: number;
     teacherName: string;
@@ -79,18 +85,43 @@ export async function getExamReviewProgress(params: {
     params.examId, ...blockArgs
   ) as Array<{ blockId: string | null; status: string | null; cnt: number }>;
 
-  // 分配量（按教师）
+  // 每个学生在该题块的切图数：整块批改时「已阅」按切图计，份额也必须按切图算，
+  // 否则一份卷子扫描成两张图时会出现「已阅 2 / 分配 1（200%）」这种假超额。
+  const cropCountRows = await db.all(
+    `SELECT block_id AS blockId, student_id AS studentId, COUNT(*) AS cnt
+     FROM answer_block_crops
+     WHERE exam_id = ?${blockFilter}
+     GROUP BY block_id, student_id`,
+    params.examId, ...blockArgs
+  ) as Array<{ blockId: string | null; studentId: number | null; cnt: number }>;
+  const cropCountByBlockStudent = new Map<string, number>();
+  const cropCountByBlock = new Map<string, number>();
+  for (const row of cropCountRows) {
+    const key = `${row.blockId ?? ""}:${Number(row.studentId ?? 0)}`;
+    cropCountByBlockStudent.set(key, (cropCountByBlockStudent.get(key) ?? 0) + Number(row.cnt ?? 0));
+    const blockKey = row.blockId ?? "";
+    cropCountByBlock.set(blockKey, (cropCountByBlock.get(blockKey) ?? 0) + Number(row.cnt ?? 0));
+  }
+
+  // 分配量（按教师）：逐生分配时按「该生切图数」折算成与已阅同口径的份额
   const assignRows = await db.all(
     `SELECT ra.block_id AS blockId, ra.teacher_id AS teacherId, u.name AS teacherName,
-            SUM(ra.student_count) AS assigned
+            ra.student_count AS studentCount, ra.assigned_student_ids AS assignedStudentIds,
+            ra.question_scope AS questionScope
      FROM review_assignments ra
      LEFT JOIN users u ON u.id = ra.teacher_id
      WHERE ra.exam_id = ?${params.blockIds && params.blockIds.length > 0
       ? ` AND ra.block_id IN (${params.blockIds.map(() => "?").join(",")})`
-      : ""}
-     GROUP BY ra.block_id, ra.teacher_id, u.name`,
+      : ""}`,
     params.examId, ...blockArgs
-  ) as Array<{ blockId: string; teacherId: number; teacherName: string | null; assigned: number }>;
+  ) as Array<{
+    blockId: string;
+    teacherId: number;
+    teacherName: string | null;
+    studentCount: number;
+    assignedStudentIds: string | null;
+    questionScope: string | null;
+  }>;
 
   // 已阅数（按教师）
   const reviewedRows = await db.all(
@@ -100,6 +131,27 @@ export async function getExamReviewProgress(params: {
      GROUP BY block_id, reviewer_id`,
     params.examId, ...blockArgs
   ) as Array<{ blockId: string | null; teacherId: number; cnt: number }>;
+
+  // v91：分段批改的范围口径。题块把 1-6 题拆成 [1,2]/[3,4]/[5,6] 分给三位教师时，
+  // 物理切图只有一张，切块状态要等三段全交才变成 reviewed；只看切块状态会让刚交完
+  // 自己那段的教师看到「0/1、0%」，误以为没批。这里改为按「范围」统计。
+  const scopeAssignRows = await db.all(
+    `SELECT ra.block_id AS blockId, ra.teacher_id AS teacherId, SUM(ra.student_count) AS cnt
+     FROM review_assignments ra
+     WHERE ra.exam_id = ? AND ra.question_scope IS NOT NULL${params.blockIds && params.blockIds.length > 0
+      ? ` AND ra.block_id IN (${params.blockIds.map(() => "?").join(",")})`
+      : ""}
+     GROUP BY ra.block_id, ra.teacher_id`,
+    params.examId, ...blockArgs
+  ) as Array<{ blockId: string; teacherId: number; cnt: number }>;
+  const scopeSubmitRows = await db.all(
+    `SELECT block_id AS blockId, reviewer_id AS teacherId, COUNT(*) AS cnt
+     FROM review_scope_scores
+     WHERE exam_id = ? AND reviewer_id IS NOT NULL${blockFilter}
+     GROUP BY block_id, reviewer_id`,
+    params.examId, ...blockArgs
+  ) as Array<{ blockId: string; teacherId: number; cnt: number }>;
+  const scopedBlocks = new Set<string>(scopeAssignRows.map((row) => row.blockId));
 
   const bucket = new Map<string, BlockProgressRow>();
   const ensure = (blockId: string): BlockProgressRow => {
@@ -115,6 +167,9 @@ export async function getExamReviewProgress(params: {
         disputed: 0,
         unclaimed: 0,
         percent: 0,
+        unitLabel: "份",
+        scopeTotal: 0,
+        scopeReviewed: 0,
         teachers: [],
         myPending: 0,
         myReviewed: 0
@@ -135,6 +190,20 @@ export async function getExamReviewProgress(params: {
   }
 
   const teacherIndex = new Map<string, BlockProgressRow["teachers"][number]>();
+  /** 分配份额：整块批改按「该生切图数」折算，分段批改按「范围数」折算（=学生数） */
+  const assignmentWeight = (a: (typeof assignRows)[number]): number => {
+    if (a.questionScope) return Number(a.studentCount ?? 0) || 1;
+    const raw = a.assignedStudentIds;
+    let ids: number[] = [];
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) ids = parsed.map(Number).filter((n) => Number.isFinite(n));
+      } catch { ids = []; }
+    }
+    if (ids.length === 0) return cropCountByBlock.get(a.blockId) ?? Number(a.studentCount ?? 0);
+    return ids.reduce((sum, id) => sum + (cropCountByBlockStudent.get(`${a.blockId}:${id}`) ?? 1), 0);
+  };
   for (const a of assignRows) {
     const row = ensure(a.blockId);
     const key = `${a.blockId}:${a.teacherId}`;
@@ -146,7 +215,7 @@ export async function getExamReviewProgress(params: {
       pending: 0,
       percent: 0
     };
-    entry.assigned += Number(a.assigned ?? 0);
+    entry.assigned += assignmentWeight(a);
     teacherIndex.set(key, entry);
     if (!row.teachers.some((t) => t.teacherId === entry.teacherId)) row.teachers.push(entry);
   }
@@ -173,6 +242,41 @@ export async function getExamReviewProgress(params: {
     if (!params.canSeeTeachers) {
       row.teachers = row.teachers.filter((t) => t.teacherId === params.userId);
     }
+  }
+
+  // v91：分段批改的题块改按「范围」结算（asan 切图 1 张、范围 3 条时，进度 1/3 而不是 0/1）
+  for (const row of bucket.values()) {
+    if (!scopedBlocks.has(row.blockId)) continue;
+    const mineScope = scopeAssignRows
+      .filter((item) => item.blockId === row.blockId && item.teacherId === params.userId)
+      .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+    const myScopeDone = scopeSubmitRows
+      .filter((item) => item.blockId === row.blockId && item.teacherId === params.userId)
+      .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+    row.unitLabel = "范围";
+    row.scopeTotal = scopeAssignRows
+      .filter((item) => item.blockId === row.blockId)
+      .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+    row.scopeReviewed = scopeSubmitRows
+      .filter((item) => item.blockId === row.blockId)
+      .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+    row.total = row.scopeTotal;
+    row.reviewed = row.scopeReviewed;
+    row.pending = Math.max(row.scopeTotal - row.scopeReviewed, 0);
+    row.percent = row.scopeTotal > 0 ? Math.round((row.scopeReviewed / row.scopeTotal) * 100) : 0;
+    for (const teacher of row.teachers) {
+      teacher.assigned = scopeAssignRows
+        .filter((item) => item.blockId === row.blockId && item.teacherId === teacher.teacherId)
+        .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+      teacher.reviewed = scopeSubmitRows
+        .filter((item) => item.blockId === row.blockId && item.teacherId === teacher.teacherId)
+        .reduce((sum, item) => sum + Number(item.cnt ?? 0), 0);
+      teacher.pending = Math.max(teacher.assigned - teacher.reviewed, 0);
+      teacher.percent = teacher.assigned > 0 ? Math.round((teacher.reviewed / teacher.assigned) * 100) : 0;
+    }
+    const mineAfter = row.teachers.find((t) => t.teacherId === params.userId);
+    row.myPending = mineAfter ? mineAfter.pending : Math.max(mineScope - myScopeDone, 0);
+    row.myReviewed = mineAfter ? mineAfter.reviewed : myScopeDone;
   }
 
   const blocks = Array.from(bucket.values()).filter((b) => b.total > 0 || b.teachers.length > 0);

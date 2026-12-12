@@ -86,5 +86,6 @@ gui-test-screenshots/
 
 # 打包/临时脚本（勿入库）
 px-up*.tar
+projectx-*.tar.gz
 swap-perms.ps1
 tmp-*.ts
