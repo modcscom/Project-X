@@ -110,6 +110,7 @@ import reviewArbitrationRoutes from "../../../server/routes/review-arbitration";
 import reviewAnnotationsRoutes from "../../../server/routes/review-annotations";
 import blockGradingConfigRoutes from "../../../server/routes/block-grading-config";
 import reviewPoolRoutes from "../../../server/routes/review-pool";
+import reviewAiRoutes from "../../../server/routes/review-ai";
 import systemSettingsRoutes from "../../../server/routes/system-settings";
 import feedbackRoutes from "../../../server/routes/feedback";
 import { startLlmClientSidecar, shutdownLlmClient } from "./llm-launcher";
@@ -1419,6 +1420,7 @@ export async function createApp(): Promise<express.Express> {
   app.use("/api/review-annotations", analysisGate, reviewAnnotationsRoutes);
   app.use("/api/block-grading-config", analysisGate, blockGradingConfigRoutes);
   app.use("/api/review-pool", analysisGate, reviewPoolRoutes);
+  app.use("/api/review-ai", analysisGate, reviewAiRoutes);
   app.use("/api/system-settings", systemSettingsRoutes);
   app.use("/api/feedback", feedbackRoutes);
   app.use("/api/dashboard", dashboardRoutes);

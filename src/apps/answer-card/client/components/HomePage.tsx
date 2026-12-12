@@ -52,10 +52,10 @@ export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterE
   const quickCards = [
     dashboard?.hasUnfinishedGrading && dashboard.unfinishedTask ? {
       icon: SquarePen, title: "继续阅卷", description: `${dashboard.unfinishedTask.examName} · ${dashboard.unfinishedTask.blockTitle}`,
-      tone: "border-warning-border bg-warning-soft text-warning-foreground", onClick: () => onEnterExam(dashboard.unfinishedTask!.examId),
+      tone: "border-border bg-card text-secondary-foreground", onClick: () => onEnterExam(dashboard.unfinishedTask!.examId),
     } : {
       icon: SquarePen, title: "继续阅卷", description: "暂无待阅卷任务",
-      tone: "border-warning-border bg-warning-soft text-warning-foreground", onClick: () => onNavigate("exam-manage"),
+      tone: "border-border bg-card text-secondary-foreground", onClick: () => onNavigate("exam-manage"),
     },
     dashboard?.latestScanExam ? {
       icon: ScanLine, title: "最新扫描", description: `${dashboard.latestScanExam.examName}${dashboard.latestScanExam.subject ? ` · ${dashboard.latestScanExam.subject}` : ""}`,
@@ -66,10 +66,10 @@ export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterE
     },
     dashboard?.latestReleasedExam ? {
       icon: Award, title: "最新出分", description: `${dashboard.latestReleasedExam.examName}${dashboard.latestReleasedExam.subject ? ` · ${dashboard.latestReleasedExam.subject}` : ""}`,
-      tone: "border-warning-border bg-warning-soft text-warning-foreground", onClick: () => onOpenAnalysis(dashboard.latestReleasedExam!.examId),
+      tone: "border-border bg-card text-secondary-foreground", onClick: () => onOpenAnalysis(dashboard.latestReleasedExam!.examId),
     } : {
       icon: Award, title: "最新出分", description: "暂无出分记录",
-      tone: "border-warning-border bg-warning-soft text-warning-foreground", onClick: () => onNavigate("analysis"),
+      tone: "border-border bg-card text-secondary-foreground", onClick: () => onNavigate("analysis"),
     },
     { icon: ClipboardList, title: "考试管理", description: "查看和管理所有考试", tone: "border-border bg-card text-secondary-foreground", onClick: () => onNavigate("exam-manage") },
   ] as Array<{ icon: typeof ClipboardList; title: string; description: string; tone: string; onClick: () => void }>;
@@ -78,8 +78,8 @@ export function HomePage({ userRole, teacherRole, userName, onNavigate, onEnterE
     <div className="w-full space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="mb-0 text-3xl font-bold tracking-tight text-foreground">欢迎回来，{userName}</h1>
-          <p className="mt-5 text-sm text-muted-foreground">今天也把每一份答题卡，变成清晰可靠的结果。</p>
+          <h1 className="mb-0 text-xl font-semibold tracking-tight text-foreground">欢迎回来，{userName}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">今天也把每一份答题卡，变成清晰可靠的结果。</p>
         </div>
         {teacherRole && <Badge tone="accent" dot>{teacherRole === "grade_leader" ? "学年主任" : teacherRole === "head_teacher" ? "班主任" : "学科老师"}</Badge>}
       </div>

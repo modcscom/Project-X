@@ -44,7 +44,7 @@ import { PROMO_SITE_URL } from "./lib/external-links";
 import { PERMISSIONS } from "./auth/types";
 import { LoginPage } from "./components/LoginPage";
 import { AccountMenu } from "./components/AccountMenu";
-import { DEFAULT_SKIN, SKIN_CHOSEN_KEY } from "./components/SkinSwitcher";
+import { DEFAULT_SKIN, SKIN_CHOSEN_KEY, normalizeSkin } from "./components/SkinSwitcher";
 import { BeianFooter } from "./components/BeianFooter";
 import { NotFound } from "./components/NotFound";
 import { NewCardModal, type NewCardFormData } from "./components/NewCardModal";
@@ -376,7 +376,7 @@ function App() {
   // 未来新增皮肤在 tokens.css 加 [data-skin="xxx"] 覆盖块 + SkinSwitcher 注册表登记。
   const [skin, setSkin] = useState<string>(() => {
     try {
-      return localStorage.getItem("projectx-skin") || DEFAULT_SKIN;
+      return normalizeSkin(localStorage.getItem("projectx-skin"));
     } catch {
       return DEFAULT_SKIN;
     }
@@ -591,7 +591,7 @@ function App() {
   // 注：登录响应/me 的 theme_skin 已由 AuthContext 归一化为 themeSkin，此处不再兼容 snake_case。
   useEffect(() => {
     if (!user) return;
-    const serverSkin = user.themeSkin || DEFAULT_SKIN;
+    const serverSkin = normalizeSkin(user.themeSkin);
     let chosen: string | null = null;
     try { chosen = sessionStorage.getItem(SKIN_CHOSEN_KEY); } catch { /* ignore */ }
     if (chosen) {
@@ -610,7 +610,7 @@ function App() {
   const skinPatchPrevUserRef = useRef<string | number | null>(null);
   useEffect(() => {
     const userId = user?.id ?? null;
-    const serverSkin = user?.themeSkin || DEFAULT_SKIN;
+    const serverSkin = normalizeSkin(user?.themeSkin);
     let chosen: string | null = null;
     try { chosen = sessionStorage.getItem(SKIN_CHOSEN_KEY); } catch { /* ignore */ }
     const decision = skinPatchDecision(skinPatchPrevUserRef.current, userId, skin, serverSkin, chosen);
@@ -1755,7 +1755,9 @@ function App() {
   const pageSubtitle =
     mode === "home"
       ? `欢迎，${user?.name ?? ""}`
-      : mode === "scores"
+      : mode === "review-work"
+        ? "领取任务、批阅打分、回评复核"
+        : mode === "scores"
         ? "仅展示本人成绩 · 只读"
         : mode === "analysis"
           ? "按考试查看成绩分布、题目分析与班级对比"

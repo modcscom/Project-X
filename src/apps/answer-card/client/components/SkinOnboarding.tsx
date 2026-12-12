@@ -37,13 +37,14 @@ const ONBOARD_OPTIONS = [
   },
 ] as const;
 
-/** 是否应显示引导层：未标记 onboarded 即显示（首次/清缓存后） */
+/**
+ * 是否应显示引导层。
+ * v90：默认皮肤统一为「阅卷专业版 Exam Pro」，首启不再拦截登录让用户先选风格
+ * （旧预览图只覆盖 flat / paper-edge，会让新用户看不到默认皮肤）。
+ * 风格仍可在「账号设置 → 客户端设置」随时切换；如需恢复引导，把它改回存储判断即可。
+ */
 export function shouldShowSkinOnboarding(): boolean {
-  try {
-    return localStorage.getItem(SKIN_ONBOARDED_KEY) !== "1";
-  } catch {
-    return true;
-  }
+  return false;
 }
 
 export function SkinOnboarding({

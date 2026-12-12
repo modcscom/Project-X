@@ -708,13 +708,13 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           }
         : {})}
       className={cn(
-        "flex touch-none select-none items-center gap-1.5 border-b border-border-subtle bg-secondary px-2.5 py-1 text-[11px] text-muted-foreground",
+        "flex touch-none select-none items-center gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[11px] text-muted-foreground",
         mode === "float" && "cursor-move"
       )}
       title={mode === "float" ? "按住这里可以拖动评分栏，边角可拉伸大小" : undefined}
     >
       <GripVertical className={cn("size-3.5", mode === "dock" && "opacity-40")} aria-hidden />
-      <span>{mode === "float" ? "评分栏 · 可拖动 · 可拉伸" : "评分栏 · 可拖动宽度"}</span>
+      <span className="font-medium text-foreground">{mode === "float" ? "评分面板 · 可拖动可拉伸" : "评分面板"}</span>
       <div className="ml-auto flex items-center gap-1">
         <button
           type="button"
@@ -778,19 +778,21 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
       onSubmit={() => void handleSubmit()}
       error={error ? { message: error, tone: errorTone === "success" ? "success" : "error" } : null}
       disabled={Boolean(current?.reviewIssue)}
+      aiContext={current ? { examId, cropId: current.id } : null}
     />
   );
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
-      {/* 顶栏 */}
-      <header className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle bg-card px-3 py-2">
+      {/* 顶栏：试卷信息（左） · 进度与提交（右） */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border-subtle bg-card px-3">
         <Button variant="ghost" size="icon-sm" aria-label="返回阅卷列表" onClick={onBack}>
           <ArrowLeft />
         </Button>
+        <span className="h-6 w-px shrink-0 bg-border" aria-hidden />
 
         <div className="flex min-w-0 items-center gap-2">
-          <CircleUserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <CircleUserRound className="size-7 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0">
             <div className="flex items-baseline gap-2 truncate text-sm font-medium text-foreground">
               <span className="truncate">
@@ -816,14 +818,14 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-3 whitespace-nowrap">
+        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-2 whitespace-nowrap">
           {progress && (
-            <div className="hidden items-center gap-2 rounded-lg border border-border-subtle px-2.5 py-1 sm:flex">
+            <div className="hidden items-center gap-2 rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1 sm:flex">
               <div className="text-right">
                 <div className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-                  已阅 <span className="font-medium text-foreground">{progress.reviewedCount}</span>
+                  已阅 <span className="font-semibold text-foreground">{progress.reviewedCount}</span>
                   <span className="mx-0.5">/</span>{progress.totalCount}
-                  <span className="ml-1.5 text-muted-foreground">剩余 {pendingCount}</span>
+                  <span className="ml-1.5">剩余 {pendingCount}</span>
                 </div>
                 <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-secondary">
                   <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progressPercent ?? 0}%` }} />
@@ -832,27 +834,91 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
             </div>
           )}
 
-          <div className="flex items-baseline gap-1 rounded-lg bg-secondary px-3 py-1">
-            <span className="text-xs text-muted-foreground">本题总分</span>
-            <span className="text-xl font-semibold leading-none text-primary tabular-nums">{clean(panelMaxScore)}</span>
+          <div className="flex items-baseline gap-1 rounded-md bg-accent-soft px-2.5 py-1">
+            <span className="text-[11px] text-accent-fg">本题满分</span>
+            <span className="text-lg font-semibold leading-none text-accent-fg tabular-nums">{clean(panelMaxScore)}</span>
+          </div>
+
+          <div className="flex items-center rounded-md border border-border bg-card">
+            <button
+              type="button"
+              aria-label="上一份"
+              title="上一份（←）"
+              onClick={() => goTo(currentIndex - 1)}
+              disabled={currentIndex <= 0}
+              className="inline-flex size-7 items-center justify-center rounded-l-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <span className="min-w-10 border-x border-border-subtle px-1 text-center text-[11px] text-muted-foreground tabular-nums">
+              {currentIndex + 1}/{Math.max(queue.length, 1)}
+            </span>
+            <button
+              type="button"
+              aria-label="下一份"
+              title="下一份（→）"
+              onClick={() => goTo(currentIndex + 1)}
+              disabled={currentIndex >= queue.length - 1}
+              className="inline-flex size-7 items-center justify-center rounded-r-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40"
+            >
+              <ChevronRight className="size-4" />
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => void claimNext()}
             disabled={claiming}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-3 py-1.5 text-[13px] text-foreground hover:bg-secondary disabled:cursor-default disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-3 text-[13px] text-foreground hover:border-accent-border hover:text-accent-fg disabled:cursor-default disabled:opacity-50"
           >
             {claiming ? "领取中..." : "领取下一份"}
           </button>
         </div>
       </header>
 
-      {/* 主体 — 作答区铺满，评分栏是可拖动的悬浮窗 */}
+      {/* 主体 — 左侧试卷队列 + 作答区 + 评分栏（分栏）或悬浮窗 */}
       <div
         ref={stageRef}
-        className={cn("relative min-h-0 flex-1 overflow-hidden", panelMode === "dock" && "flex")}
+        className="relative flex min-h-0 flex-1 overflow-hidden"
       >
+        {/* 左侧试卷队列：编号 + 已评状态，商业阅卷台的「卷袋」位 */}
+        <nav
+          aria-label="本次分配试卷队列"
+          className="hidden w-14 shrink-0 flex-col border-r border-border-subtle bg-card py-2 sm:flex"
+        >
+          <div className="mb-1 text-center text-[10px] text-muted-foreground">卷袋</div>
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5">
+            {queue.map((item, index) => {
+              const scored = Boolean(drafts[item.id] && (drafts[item.id].total !== undefined || Object.keys(drafts[item.id].questions ?? {}).length > 0));
+              const activeItem = index === currentIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goTo(index)}
+                  title={item.anonymous ? `第 ${index + 1} 份` : (item.studentName || `第 ${index + 1} 份`)}
+                  aria-current={activeItem ? "true" : undefined}
+                  className={cn(
+                    "relative flex size-9 shrink-0 items-center justify-center rounded-md border text-xs tabular-nums transition-colors",
+                    activeItem
+                      ? "border-accent-border bg-accent-soft font-semibold text-accent-fg"
+                      : scored
+                        ? "border-success-border bg-success-soft text-success-fg"
+                        : "border-border-subtle bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  )}
+                >
+                  {index + 1}
+                  {scored && !activeItem && (
+                    <span className="absolute right-1 top-1 size-1.5 rounded-full bg-success-bg" aria-hidden />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1 text-center text-[10px] text-muted-foreground tabular-nums">
+            {Object.keys(drafts).length} 已给分
+          </div>
+        </nav>
         {/* 作答图 */}
         <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-secondary">
           {/* 页码切换 + 批改范围提示 */}
@@ -889,7 +955,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           {/* 图片区域 */}
           <div
             ref={imageRef}
-            className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3"
+            className="relative flex min-h-0 flex-1 items-start justify-center overflow-auto p-4"
             onWheel={handleWheel}
           >
             {current && part && !current.reviewIssue && (
@@ -921,16 +987,6 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
 
           {/* 工具栏 */}
           <div className="flex min-h-12 flex-wrap items-center gap-1 border-t border-border-subtle bg-card px-3 py-1.5">
-            <Button variant="ghost" size="icon" aria-label="上一份" onClick={() => goTo(currentIndex - 1)} disabled={currentIndex <= 0}>
-              <ChevronLeft />
-            </Button>
-            <span className="min-w-14 text-center text-xs text-muted-foreground tabular-nums">
-              {currentIndex + 1} / {queue.length}
-            </span>
-            <Button variant="ghost" size="icon" aria-label="下一份" onClick={() => goTo(currentIndex + 1)} disabled={currentIndex >= queue.length - 1}>
-              <ChevronRight />
-            </Button>
-            <div className="mx-1 h-5 w-px bg-border" aria-hidden />
             <Button variant="ghost" size="icon" aria-label="缩小" onClick={zoomOut}><ZoomOut /></Button>
             <span className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{Math.round(clean(fitScale * zoom) * 100)}%</span>
             <button

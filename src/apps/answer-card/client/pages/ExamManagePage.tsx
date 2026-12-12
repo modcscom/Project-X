@@ -670,8 +670,8 @@ export function ExamManagePage() {
               <TableHead className="min-w-40">考试名称</TableHead>
               <TableHead className="w-20">科目</TableHead>
               <TableHead className="w-28">答题卡</TableHead>
-              <TableHead className="w-20">状态</TableHead>
-              <TableHead className="w-72 text-right">操作</TableHead>
+              <TableHead className="w-40">状态</TableHead>
+              <TableHead className="w-[26rem] text-right">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

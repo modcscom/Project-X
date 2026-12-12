@@ -704,3 +704,176 @@
 [data-skin="paper-edge"] tbody tr:not([data-selected]):nth-child(even) {
   background-color: var(--px-bg-subtle);    /* PAPER-2 轻纸底 */
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   皮肤 · 阅卷专业版 Exam Pro（v90 新增，data-skin="exam-pro"，默认皮肤）
+   ----------------------------------------------------------------------------
+   设计来源：商业网上阅卷系统（七天网络 / 智学网 / 好分数 / 极课）的通用视觉语言：
+   冷灰底 + 纯白工作面、单一品牌蓝（#1677FF）做主动作与进度、紧凑数据表格、
+   8px 卡片圆角、极轻投影、无纸纹无硬阴影。
+   与 paper-edge 的差别只在「观感层」：结构、组件、交互完全一致，切换皮肤即换皮。
+   ══════════════════════════════════════════════════════════════════════════ */
+[data-skin="exam-pro"] {
+  /* ── 圆角：8px 卡片语言，小控件 6px ── */
+  --px-radius-xs:  4px;
+  --px-radius-sm:  6px;
+  --px-radius-md:  8px;
+  --px-radius-lg:  10px;
+  --px-radius-xl:  12px;
+  --px-radius-2xl: 16px;
+
+  /* ── 底色 / 表面：冷灰画布 + 纯白工作面 ── */
+  --px-bg-canvas:  #F4F6FA;
+  --px-bg-surface: #FFFFFF;
+  --px-bg-raised:  #FFFFFF;
+  --px-bg-overlay: #FFFFFF;
+  --px-bg-subtle:  #F7F9FC;   /* 表头 / 斑马纹 */
+  --px-bg-muted:   #EEF2F7;
+  --px-bg-inverse: #0F172A;
+  --px-bg-scrim:   rgba(15, 23, 42, 0.45);
+
+  /* ── 文字：石板灰阶 ── */
+  --px-fg-primary:   #0F172A;
+  --px-fg-secondary: #475569;
+  --px-fg-tertiary:  #64748B;
+  --px-fg-disabled:  #94A3B8;
+  --px-fg-inverse:   #F8FAFC;
+  --px-fg-on-accent: #FFFFFF;
+
+  /* ── 边框：1px 冷灰线，强调边走品牌蓝 ── */
+  --px-border-subtle: #E6EBF2;
+  --px-border-default: #D8E0EA;
+  --px-border-strong:  #94A3B8;
+
+  /* ── 品牌 Accent：标准蓝 ── */
+  --px-accent-bg:         #1677FF;
+  --px-accent-bg-hover:   #4096FF;
+  --px-accent-bg-active:  #0958D9;
+  --px-accent-soft:       rgba(22, 119, 255, 0.08);
+  --px-accent-soft-hover: rgba(22, 119, 255, 0.14);
+  --px-accent-fg:         #0958D9;
+  --px-accent-border:     rgba(22, 119, 255, 0.35);
+  --px-accent-ring:       rgba(22, 119, 255, 0.28);
+
+  /* ── 状态语义：绿=通过/完成，橙=待办，红=异常 ── */
+  --px-success-bg:     #16A34A;
+  --px-success-soft:   #ECFDF5;
+  --px-success-fg:     #15803D;
+  --px-success-border: #BBF7D0;
+  --px-warning-bg:     #D97706;
+  --px-warning-soft:   #FFFBEB;
+  --px-warning-fg:     #B45309;
+  --px-warning-border: #FDE68A;
+  --px-danger-bg:      #DC2626;
+  --px-danger-soft:    #FEF2F2;
+  --px-danger-fg:      #B91C1C;
+  --px-danger-border:  #FECACA;
+  --px-info-bg:        #1677FF;
+  --px-info-soft:      #EFF6FF;
+  --px-info-fg:        #1D4ED8;
+  --px-info-border:    #BFDBFE;
+
+  /* ── 投影：轻量层级，不抢视线 ── */
+  --px-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --px-shadow-2: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --px-shadow-3: 0 4px 12px rgba(16, 24, 40, 0.10);
+  --px-shadow-4: 0 8px 24px rgba(16, 24, 40, 0.12);
+  --px-shadow-hard: none;
+  --px-shadow-accent: 0 2px 8px rgba(22, 119, 255, 0.24);
+
+  --px-lime: #A3E635;
+  --px-lime-strong: #4D7C0F;
+
+  --px-focus-ring: 0 0 0 3px rgba(22, 119, 255, 0.18);
+  --px-selection-bg: rgba(22, 119, 255, 0.12);
+
+  /* ── 图表：蓝为主，青/橙/紫分区 ── */
+  --px-chart-1: #1677FF;
+  --px-chart-2: #13C2C2;
+  --px-chart-3: #FA8C16;
+  --px-chart-4: #722ED1;
+  --px-chart-5: #52C41A;
+  --px-chart-6: #EB2F96;
+  --px-chart-7: #597EF7;
+  --px-chart-8: #8C8C8C;
+}
+
+/* ── 阅卷专业版 · 暗色（石板深色，对比度 ≥4.5:1） ── */
+[data-skin="exam-pro"][data-theme="dark"] {
+  --px-bg-canvas:  #0B1220;
+  --px-bg-surface: #111A2C;
+  --px-bg-raised:  #16213A;
+  --px-bg-overlay: #111A2C;
+  --px-bg-subtle:  #16213A;
+  --px-bg-muted:   #1E2A44;
+  --px-bg-inverse: #F8FAFC;
+  --px-bg-scrim:   rgba(2, 6, 23, 0.62);
+
+  --px-fg-primary:   #E2E8F0;
+  --px-fg-secondary: #A9B7CC;
+  --px-fg-tertiary:  #8595AD;
+  --px-fg-disabled:  #5B6A82;
+  --px-fg-inverse:   #0B1220;
+  --px-fg-on-accent: #FFFFFF;
+
+  --px-border-subtle: #1E2A44;
+  --px-border-default: #2A3A58;
+  --px-border-strong:  #64748B;
+
+  --px-accent-bg:         #4096FF;
+  --px-accent-bg-hover:   #69B1FF;
+  --px-accent-bg-active:  #1677FF;
+  --px-accent-soft:       rgba(64, 150, 255, 0.16);
+  --px-accent-soft-hover: rgba(64, 150, 255, 0.24);
+  --px-accent-fg:         #91CAFF;
+  --px-accent-border:     rgba(64, 150, 255, 0.45);
+  --px-accent-ring:       rgba(64, 150, 255, 0.35);
+
+  --px-success-bg:     #22C55E;
+  --px-success-soft:   rgba(34, 197, 94, 0.14);
+  --px-success-fg:     #86EFAC;
+  --px-success-border: rgba(34, 197, 94, 0.35);
+  --px-warning-bg:     #F59E0B;
+  --px-warning-soft:   rgba(245, 158, 11, 0.14);
+  --px-warning-fg:     #FCD34D;
+  --px-warning-border: rgba(245, 158, 11, 0.35);
+  --px-danger-bg:      #EF4444;
+  --px-danger-soft:    rgba(239, 68, 68, 0.14);
+  --px-danger-fg:      #FCA5A5;
+  --px-danger-border:  rgba(239, 68, 68, 0.35);
+  --px-info-bg:        #4096FF;
+  --px-info-soft:      rgba(64, 150, 255, 0.14);
+  --px-info-fg:        #91CAFF;
+  --px-info-border:    rgba(64, 150, 255, 0.35);
+
+  --px-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --px-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.40);
+  --px-shadow-3: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --px-shadow-4: 0 12px 28px rgba(0, 0, 0, 0.50);
+
+  --px-chart-1: #4096FF;
+  --px-chart-2: #36CFC9;
+  --px-chart-3: #FFA940;
+  --px-chart-4: #9254DE;
+  --px-chart-5: #73D13D;
+  --px-chart-6: #F759AB;
+  --px-chart-7: #85A5FF;
+  --px-chart-8: #8C8C8C;
+}
+
+/* ── 阅卷专业版：细节精调（限定作用域，其他皮肤零影响） ── */
+[data-skin="exam-pro"] .paper-grid { background-image: none; }
+[data-skin="exam-pro"] h1,
+[data-skin="exam-pro"] h2,
+[data-skin="exam-pro"] h3 {
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+[data-skin="exam-pro"] thead th {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+[data-skin="exam-pro"] tbody tr:not([data-selected]):nth-child(even) {
+  background-color: var(--px-bg-subtle);
+}

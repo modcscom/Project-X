@@ -13,7 +13,7 @@ import { ScannerWorkspace } from "./components/ScannerWorkspace";
 import { ScannerPostprocessPage } from "./components/ScannerPostprocessPage";
 import { SkinOnboarding, shouldShowSkinOnboarding } from "./components/SkinOnboarding";
 import { notify, Spinner } from "./components/ui/v2";
-import { DEFAULT_SKIN, SKIN_CHOSEN_KEY } from "./components/SkinSwitcher";
+import { DEFAULT_SKIN, SKIN_CHOSEN_KEY, normalizeSkin } from "./components/SkinSwitcher";
 import { skinPatchDecision } from "./lib/skinPatchGuard";
 import { useSkinPreferenceWriter } from "./lib/skinSync";
 import {
@@ -62,7 +62,7 @@ function ScannerAppInner({ onUploadRegion }: { onUploadRegion: (node: HTMLDivEle
   // v2.1.0: 皮肤 = 风格维度（与明暗正交），同步策略与 web 端 App 保持一致。
   const [skin, setSkin] = useState<string>(() => {
     try {
-      return localStorage.getItem("projectx-skin") || DEFAULT_SKIN;
+      return normalizeSkin(localStorage.getItem("projectx-skin"));
     } catch {
       return DEFAULT_SKIN;
     }
@@ -92,7 +92,7 @@ function ScannerAppInner({ onUploadRegion }: { onUploadRegion: (node: HTMLDivEle
   //   避免换账号登录继承旧皮肤）。
   useEffect(() => {
     if (!user) return;
-    const serverSkin = user.themeSkin || DEFAULT_SKIN;
+    const serverSkin = normalizeSkin(user.themeSkin);
     let chosen: string | null = null;
     try { chosen = sessionStorage.getItem(SKIN_CHOSEN_KEY); } catch { /* ignore */ }
     setSkin(chosen || serverSkin);
@@ -103,7 +103,7 @@ function ScannerAppInner({ onUploadRegion }: { onUploadRegion: (node: HTMLDivEle
   // 闭包里的陈旧 skin，防止「登录前切换的本机旧皮肤」覆盖账号偏好（PR #260 缺陷）。
   useEffect(() => {
     const userId = user?.id ?? null;
-    const serverSkin = user?.themeSkin || DEFAULT_SKIN;
+    const serverSkin = normalizeSkin(user?.themeSkin);
     let chosen: string | null = null;
     try { chosen = sessionStorage.getItem(SKIN_CHOSEN_KEY); } catch { /* ignore */ }
     const decision = skinPatchDecision(skinPatchPrevUserRef.current, userId, skin, serverSkin, chosen);
@@ -177,7 +177,7 @@ function ScannerAppInner({ onUploadRegion }: { onUploadRegion: (node: HTMLDivEle
       return (
         <SkinOnboarding
           onComplete={() => {
-            try { setSkin(localStorage.getItem("projectx-skin") || DEFAULT_SKIN); } catch { /* ignore */ }
+            try { setSkin(normalizeSkin(localStorage.getItem("projectx-skin"))); } catch { /* ignore */ }
             setShowOnboarding(false);
           }}
           subtitle="请选择一套界面皮肤后再登录；选择会保存在本机并同步到账号。"

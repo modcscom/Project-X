@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
-import { AlertCircle, Check, Loader2, RotateCw } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Loader2, RotateCw } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { Tip } from "./tooltip";
 
@@ -321,19 +321,21 @@ export function PageHeader({
       )}
     >
       {leading}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.35">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {breadcrumb && (
-          <span className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            {breadcrumb}
-          </span>
+          <>
+            <span className="shrink-0 truncate text-xs text-muted-foreground">{breadcrumb}</span>
+            <ChevronRight className="size-3 shrink-0 text-muted-foreground/50" aria-hidden />
+          </>
         )}
-        <h1 className="truncate text-lg font-semibold text-foreground">
+        <h1 className="shrink-0 max-w-[45%] truncate text-[15px] font-semibold leading-none text-foreground">
           {title}
         </h1>
         {subtitle && (
-          <span className="truncate text-xs text-muted-foreground">
-            {subtitle}
-          </span>
+          <>
+            <span className="h-3.5 w-px shrink-0 bg-border" aria-hidden />
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{subtitle}</span>
+          </>
         )}
       </div>
       {actions && (

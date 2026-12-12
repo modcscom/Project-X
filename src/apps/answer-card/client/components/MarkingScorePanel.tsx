@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Save } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Save, Sparkles } from "lucide-react";
 import { Button, Kbd } from "./ui/v2";
 import { cn } from "../lib/utils";
 
@@ -45,6 +45,8 @@ type Props = {
   onSubmit: () => void;
   error: { message: string; tone: "error" | "success" } | null;
   disabled?: boolean;
+  /** AI 预评上下文（考试 + 当前切块）；缺省时不显示 AI 入口 */
+  aiContext?: { examId: number; cropId: string } | null;
 };
 
 const clean = (value: number) => Math.round(value * 100) / 100;
@@ -68,11 +70,47 @@ export function MarkingScorePanel({
   canSubmit,
   onSubmit,
   error,
-  disabled
+  disabled,
+  aiContext
 }: Props) {
   const step = hasHalfPoint ? 0.5 : 1;
   /** v87：打分后自动跳到下一个未给分小题（默认开，和成熟网阅软件一致） */
   const [autoNext, setAutoNext] = useState(true);
+  /* AI 预评（v90）：只出建议，教师在下面点「采纳」才写入分值 */
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<{
+    suggestions: Array<{ questionNumber: string; maxScore: number; score: number; reason: string }>;
+    comment: string;
+    model: string;
+    providerName: string;
+  } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  useEffect(() => {
+    setAiResult(null);
+    setAiError(null);
+    setAiLoading(false);
+  }, [aiContext?.cropId]);
+
+  const runAiSuggest = async () => {
+    if (!aiContext || aiLoading) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await fetch("/api/review-ai/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ examId: aiContext.examId, cropId: aiContext.cropId })
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) throw new Error(payload?.error || `AI 预评失败（HTTP ${res.status}）`);
+      setAiResult(payload.data);
+    } catch (err: any) {
+      setAiError(err?.message ?? "AI 预评失败");
+    } finally {
+      setAiLoading(false);
+    }
+  };
   const active = perQuestion ? (questions.find((q) => q.questionNumber === activeQuestion) ?? questions[0] ?? null) : null;
   const activeMax = perQuestion ? (active?.maxScore ?? 0) : maxScore;
   const activeValue = perQuestion
@@ -148,6 +186,67 @@ export function MarkingScorePanel({
           )}
         </div>
 
+        {aiContext && (
+          <div className="mt-3 rounded-lg border border-dashed border-accent-border bg-accent-soft/50 px-2.5 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 text-[11px] font-medium text-accent-fg">
+                <Sparkles className="size-3.5" aria-hidden /> AI 预评
+              </span>
+              <button
+                type="button"
+                onClick={() => void runAiSuggest()}
+                disabled={aiLoading || disabled}
+                className="cursor-pointer rounded border border-accent-border bg-card px-2 py-0.5 text-[11px] text-accent-fg hover:bg-accent-soft disabled:cursor-default disabled:opacity-50"
+              >
+                {aiLoading ? "判分中…" : aiResult ? "重新预评" : "开始预评"}
+              </button>
+            </div>
+            {aiError && (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-destructive-fg">{aiError}</p>
+            )}
+            {aiResult && (
+              <div className="mt-1.5">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>建议分值（点击采纳，仅写入草稿）</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      for (const item of aiResult.suggestions) onQuestionScore(item.questionNumber, item.score);
+                    }}
+                    className="cursor-pointer rounded px-1.5 py-0.5 text-accent-fg hover:bg-card"
+                  >
+                    全部采纳
+                  </button>
+                </div>
+                <ul className="mt-1 flex flex-col gap-1">
+                  {aiResult.suggestions.map((item) => (
+                    <li key={item.questionNumber} className="flex items-start gap-2 rounded bg-card px-2 py-1 text-[11px]">
+                      <span className="shrink-0 font-medium text-foreground tabular-nums">
+                        {item.questionNumber} 题 {label(item.score)}/{label(item.maxScore)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={item.reason}>
+                        {item.reason || "—"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onQuestionScore(item.questionNumber, item.score)}
+                        className="shrink-0 cursor-pointer rounded border border-accent-border px-1.5 text-accent-fg hover:bg-accent-soft"
+                      >
+                        采纳
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {aiResult.comment && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-secondary-foreground">评语：{aiResult.comment}</p>
+                )}
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {aiResult.providerName} · {aiResult.model} · 仅供参考，提交前请复核
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1 text-sm">
           <button
             type="button"

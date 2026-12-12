@@ -224,11 +224,8 @@ export function MyReviewPage() {
   return (
     <div className="flex flex-col gap-5 p-5 md:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">我的阅卷</h1>
-          <p className="mt-1 text-sm text-muted-foreground">领取任务、批阅打分、回评复核。答题卡与考试配置由管理员维护。</p>
-        </div>
-        <Button variant="outline" onClick={() => { void loadMyExams(); if (selectedExam) { void loadProgress(selectedExam); void loadRechecks(selectedExam, keyword); } }}>
+        <p className="text-sm text-muted-foreground">答题卡与考试配置由管理员维护，阅卷端只负责批阅与回评。</p>
+        <Button variant="outline" size="sm" onClick={() => { void loadMyExams(); if (selectedExam) { void loadProgress(selectedExam); void loadRechecks(selectedExam, keyword); } }}>
           <RefreshCw /> 刷新
         </Button>
       </div>

@@ -33,11 +33,18 @@ import {
 
 /** 皮肤注册表 —— 新增皮肤在此登记（id 同时是 data-skin 属性值） */
 export const SKIN_OPTIONS: ReadonlyArray<{ id: string; label: string; description: string }> = [
+  { id: "exam-pro", label: "阅卷专业版 Exam Pro", description: "冷灰白面 · 品牌蓝 · 紧凑数据" },
   { id: "paper-edge", label: "纸锋 Paper Edge", description: "纸面墨蓝 · 直角硬影" },
   { id: "flat", label: "明澈 Flat 2.0", description: "白底绯红 · 活泼圆角" },
 ];
 
-export const DEFAULT_SKIN = "paper-edge";
+/** v90：默认皮肤切换为「阅卷专业版」。历史 paper-edge / flat 视为未显式选择，统一升级。 */
+export function normalizeSkin(skin: string | null | undefined): string {
+  if (!skin) return DEFAULT_SKIN;
+  if (skin === "paper-edge" || skin === "flat") return DEFAULT_SKIN;
+  return SKIN_OPTIONS.some((s) => s.id === skin) ? skin : DEFAULT_SKIN;
+}
+export const DEFAULT_SKIN = "exam-pro";
 export const SKIN_STORAGE_KEY = "projectx-skin";
 export const SKIN_CHOSEN_KEY = "projectx-skin-chosen";
 export const THEME_STORAGE_KEY = "projectx-theme";
