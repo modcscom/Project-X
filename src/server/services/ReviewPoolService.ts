@@ -22,7 +22,7 @@ import { listReviewBlockCrops } from "./AnswerBlockCropService";
 import { examClassPredicate } from "./examClassMemberships";
 import { getAssignmentsByBlock } from "./ReviewAssignmentService";
 import { CLAIM_LOCK_TIMEOUT_MS, MAX_HELD_PAPERS_PER_BLOCK, MAX_HELD_PAPERS_TOTAL } from "../../shared/reviewPoolLimits";
-import type { ReviewPoolEntry, ReviewPoolSummary } from "../../shared/types";
+import type { ReviewBlockCropItem, ReviewPoolEntry, ReviewPoolSummary } from "../../shared/types";
 
 /** 可领取状态：初始待批 / 复核轮次待批 / 争议待处理 */
 const CLAIMABLE_STATUSES = ["ready", "pending", "disputed"];
@@ -384,8 +384,22 @@ export async function getPoolEntries(
     for (const row of rows) nameById.set(row.id, row.name);
   }
 
+  // v87：池子条目补学生姓名，阅卷台顶栏显示「张三 · 2600100」而不是「学生 81」
+  const studentIds = Array.from(
+    new Set(crops.map((crop) => crop.studentId).filter((id): id is number => id != null))
+  );
+  const studentNameById = new Map<number, string>();
+  if (studentIds.length > 0) {
+    const rows = await db.all(
+      `SELECT id, name FROM users WHERE id IN (${studentIds.map(() => "?").join(",")})`,
+      ...studentIds
+    ) as Array<{ id: number; name: string }>;
+    for (const row of rows) studentNameById.set(row.id, row.name);
+  }
+
   const entries: ReviewPoolEntry[] = crops.map((crop) => ({
     ...crop,
+    studentName: (crop as ReviewBlockCropItem).studentName ?? (crop.studentId != null ? studentNameById.get(crop.studentId) ?? null : null),
     claimedByName: crop.claimedBy != null ? (nameById.get(crop.claimedBy) ?? null) : null,
     claimCount: crop.claimCount ?? 0
   }));

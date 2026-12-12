@@ -1,7 +1,7 @@
 import { databaseTimestamp } from "../db/timestamp";
 import { getMysqlDb, buildUpsertSQL } from "../db";
 import type { DbAdapter } from "../db";
-import type { ReviewSession } from "../../shared/types";
+import type { ReviewDraftEntry, ReviewSession } from "../../shared/types";
 
 type SessionRow = {
   id: number;
@@ -50,7 +50,8 @@ export async function saveSession(
   blockId: string,
   currentIndex: number,
   positionJson: Record<string, unknown> | null,
-  draftScores: Record<number, number> | null,
+  /** 草稿分：数字=题块总分（老格式），对象=逐小题草稿（v86），见 ReviewSession 类型 */
+  draftScores: Record<number, number | ReviewDraftEntry> | null,
   db: DbAdapter = getMysqlDb()
 ): Promise<void> {
   const now = databaseTimestamp();

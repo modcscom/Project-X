@@ -101,6 +101,29 @@ router.post(
   }
 );
 
+// GET /api/review-pool/exams/:examId/blocks/:blockId/summary — 只取进度汇总（阅卷台顶栏用）
+// 完整清单会带全部切块与学生姓名，顶栏只需要「已阅 / 剩余」，单开一个轻接口避免每次提交都拉整块清单。
+router.get(
+  "/exams/:examId/blocks/:blockId/summary",
+  requireExamAccess,
+  requirePermission(PERMISSIONS.GRADE_READ),
+  requireGradingScope,
+  async (req, res) => {
+    try {
+      const examId = Number(req.params.examId);
+      const blockId = String(req.params.blockId ?? "");
+      if (!Number.isInteger(examId) || examId <= 0 || !blockId) {
+        return res.status(400).json({ ok: false, error: "参数无效" });
+      }
+      const teacherId = (req as any).user?.id;
+      const summary = await getPoolSummary(examId, blockId, teacherId ? Number(teacherId) : undefined);
+      res.json({ ok: true, data: summary });
+    } catch (err: unknown) {
+      poolError(res, err);
+    }
+  }
+);
+
 // POST /api/review-pool/exams/:examId/blocks/:blockId/crops/:cropId/claim — 领取指定试卷
 router.post(
   "/exams/:examId/blocks/:blockId/crops/:cropId/claim",

@@ -193,6 +193,36 @@ export async function listReviewBlockCropItems(
  * - 末题/余数兜底，保证拆分合计精确等于题块总分（step 粒度内）。
  * step 为最小分值粒度：允许 0.5 时取 0.5，否则取 1。
  */
+/**
+ * v86：老师逐小题给分时，优先按「老师填的每题分」落库。
+ *
+ * 题块总分模式原先只收一个合计分，后端按满分比例拆到各小题——
+ * 于是「第 1 题 2 分、第 2 题 0 分」会被存成「1 分 / 1 分」，逐题明细与知识点分析全部失真。
+ * 只要前端提交的逐题分每题都在自己的满分内、按步进合法、且合计与总分一致，
+ * 就直接采用这些分数；任一条件不满足才回退到比例拆分（老客户端行为不变）。
+ */
+export function faithfulPerQuestionScores(
+  scores: ReviewSubmitScoreInput[],
+  total: number,
+  maxScoreByQuestion: Map<number, number>,
+  step: number
+): Array<{ questionNumber: number; scoreType: string; score: number; maxScore: number }> | null {
+  if (scores.length === 0) return null;
+  const out: Array<{ questionNumber: number; scoreType: string; score: number; maxScore: number }> = [];
+  let sum = 0;
+  for (const item of scores) {
+    const qNum = Number(item.questionNumber);
+    const max = maxScoreByQuestion.get(qNum);
+    const raw = Number(item.score);
+    if (max == null || max <= 0) return null;
+    if (!Number.isFinite(raw) || raw < -1e-9 || raw > max + 1e-9) return null;
+    if (Math.abs(raw - max) > 1e-9 && !isOnScoreStep(raw, step)) return null;
+    sum += raw;
+    out.push({ questionNumber: qNum, scoreType: String(item.scoreType), score: raw, maxScore: max });
+  }
+  return Math.abs(sum - total) <= 0.01 + 1e-9 ? out : null;
+}
+
 export function splitBlockTotal(
   blockTotal: number,
   items: ReviewSubmitScoreInput[],
@@ -500,6 +530,14 @@ export async function submitReviewCropScores(params: {
           const authoritativeNums = Array.from(maxScoreByQuestion.keys());
           const coverage = validateBlockTotalCoverage(authoritativeNums, scores);
           if (!coverage.ok) throw new ReviewValidationError(coverage.error);
+          // v86：逐题分数自洽时按老师填的每题分落库，不再按比例拆分
+          const faithful = faithfulPerQuestionScores(
+            scores,
+            isFullMark ? maxBlockScore : roundScore(total),
+            maxScoreByQuestion,
+            step
+          );
+          if (faithful) return faithful;
           const split = splitBlockTotal(
             isFullMark ? maxBlockScore : roundScore(total),
             scores,
@@ -799,14 +837,30 @@ async function submitScopedCropScores(
     const even = roundScore(rangeMax / Math.max(1, scopeNumbers.length));
     for (const number of scopeNumbers) maxByQuestion.set(number, even > 0 ? even : rangeMax);
   }
-  const perQuestionScores = splitBlockTotal(
-    rounded,
-    scopeItems,
-    maxByQuestion,
-    rangeMax,
-    step,
-    everyQuestionScored ? "proportional" : "equal"
-  );
+  const perQuestionScores = (() => {
+    // v86：段内逐题给分自洽时按老师填的分落库（同样避免「2/0 存成 1/1」）
+    const enteredByNumber = new Map<number, number>();
+    for (const item of inScope) enteredByNumber.set(Number(item.questionNumber), Number(item.score ?? 0));
+    const faithful = faithfulPerQuestionScores(
+      scopeNumbers.map((questionNumber) => ({
+        questionNumber,
+        scoreType,
+        score: enteredByNumber.get(questionNumber) ?? 0
+      })),
+      rounded,
+      maxByQuestion,
+      step
+    );
+    if (faithful) return new Map(faithful.map((item) => [item.questionNumber, item.score]));
+    return splitBlockTotal(
+      rounded,
+      scopeItems,
+      maxByQuestion,
+      rangeMax,
+      step,
+      everyQuestionScored ? "proportional" : "equal"
+    );
+  })();
   const upsertSQL = buildUpsertSQL(db.dialect, "question_scores",
     ["exam_id", "student_id", "question_number", "question_id", "block_id", "score", "max_score", "score_type", "manually_modified", "modified_by", "modified_at"],
     ["exam_id", "student_id", "question_number", "score_type"],

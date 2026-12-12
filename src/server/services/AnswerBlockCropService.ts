@@ -464,6 +464,36 @@ function blockMaxScoreFromCard(card: AnswerCard): Map<string, number> {
   return map;
 }
 
+/**
+ * 答题卡里每个题块的小题满分清单（v86）。
+ * 阅卷面板按这份清单渲染小题网格并逐题给分，满分口径与提交校验同源，避免面板与后端各算一套。
+ */
+function blockQuestionsFromCard(card: AnswerCard): Map<string, Array<{ questionNumber: string; maxScore: number; scoreType: string }>> {
+  const map = new Map<string, Array<{ questionNumber: string; maxScore: number; scoreType: string }>>();
+  for (const block of card.bodyBlocks) {
+    const list: Array<{ questionNumber: string; maxScore: number; scoreType: string }> = [];
+    if (block.type === "objective") {
+      for (const def of objectiveQuestionDefinitions(block)) {
+        list.push({
+          questionNumber: String(def.questionNumber),
+          maxScore: Number(def.score ?? 0),
+          scoreType: "objective"
+        });
+      }
+    } else if (block.type === "subjective") {
+      for (const question of block.questions ?? []) {
+        list.push({
+          questionNumber: String(question.number),
+          maxScore: Number(question.score ?? 0),
+          scoreType: "subjective"
+        });
+      }
+    }
+    map.set(block.id, list);
+  }
+  return map;
+}
+
 async function withQuestionScores(rows: CropRow[], examId: number, db: DbAdapter): Promise<AnswerBlockCrop[]> {
   if (rows.length === 0) return [];
   const studentIds = Array.from(new Set(rows.map((row) => row.student_id).filter((id): id is number => id != null)));
@@ -481,11 +511,15 @@ async function withQuestionScores(rows: CropRow[], examId: number, db: DbAdapter
   const hasHalfPoint = await loadHalfPointRule(examId, db);
 
   let blockMaxMap: Map<string, number> | null = null;
+  let blockQuestionMap: Map<string, Array<{ questionNumber: string; maxScore: number; scoreType: string }>> | null = null;
   try {
     const exam = await db.get("SELECT card_id FROM exams WHERE id = ?", examId) as { card_id: string | null } | undefined;
     if (exam?.card_id) {
       const card = await new CardRepository().findById(exam.card_id);
-      if (card) blockMaxMap = blockMaxScoreFromCard(card);
+      if (card) {
+        blockMaxMap = blockMaxScoreFromCard(card);
+        blockQuestionMap = blockQuestionsFromCard(card);
+      }
     }
   } catch { /* 题块权威满分缺失时退回历史行为 */ }
 
@@ -499,8 +533,29 @@ async function withQuestionScores(rows: CropRow[], examId: number, db: DbAdapter
     if (scores.length > 0) {
       crop.score = scores.reduce((sum, score) => sum + Number(score.score ?? 0), 0);
       crop.maxScore = scores.reduce((sum, score) => sum + Number(score.max_score ?? 0), 0);
+      crop.questionScores = scores
+        .map((score) => ({
+          questionNumber: String(score.question_number),
+          score: Number(score.score ?? 0),
+          maxScore: Number(score.max_score ?? 0)
+        }))
+        .sort((a, b) => Number(a.questionNumber) - Number(b.questionNumber));
     } else if (blockMaxMap) {
       crop.maxScore = blockMaxMap.get(row.block_id) ?? crop.maxScore ?? 0;
+    }
+
+    // 小题清单：答题卡定义优先（顺序与卡面一致），缺失时用该生 question_scores 的历史满分兜底。
+    const fromCard = blockQuestionMap?.get(row.block_id);
+    if (fromCard && fromCard.length > 0) {
+      crop.questionMaxScores = fromCard.filter((item) => questionSet.has(item.questionNumber));
+    } else if (scores.length > 0) {
+      crop.questionMaxScores = scores
+        .map((score) => ({
+          questionNumber: String(score.question_number),
+          maxScore: Number(score.max_score ?? 0),
+          scoreType: crop.blockType === "objective" ? "objective" : "subjective"
+        }))
+        .sort((a, b) => Number(a.questionNumber) - Number(b.questionNumber));
     }
     return crop;
   });

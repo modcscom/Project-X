@@ -563,6 +563,16 @@ export type AnswerBlockCrop = {
    * 未设则整块；阅卷面板只显示/提交范围内的题。
    */
   questionScope?: number[] | null;
+  /**
+   * 块内小题的权威满分清单（v86）：阅卷面板据此渲染「小题分值网格」并按小题给分。
+   * 优先取答题卡题目定义，缺失时回退 question_scores 的历史 max_score。
+   */
+  questionMaxScores?: Array<{ questionNumber: string; maxScore: number; scoreType: string }> | null;
+  /**
+   * 已落库的逐小题分数（v86）：复核/回评时把上次的分回填到小题网格，
+   * 避免面板显示 0 分诱导二次打分。
+   */
+  questionScores?: Array<{ questionNumber: string; score: number; maxScore: number }> | null;
   /** Issue #174: 试卷池领取人（null=在池中待领） */
   claimedBy?: number | null;
   /** Issue #174: 领取时间 */
@@ -1820,9 +1830,22 @@ export interface ReviewSession {
   blockId: string;
   currentIndex: number;
   positionJson: Record<string, unknown> | null;
-  draftScores: Record<number, number> | null;
+  /**
+   * 草稿分：key 为切块 ID。
+   * - 数字：题块总分草稿（v85 之前的老数据）
+   * - 对象：逐小题草稿（v86 起），`questions` 为「题号 → 分数」，`total` 为面板合计
+   */
+  draftScores: Record<number, number | ReviewDraftEntry> | null;
   updatedAt: string;
 }
+
+/** 阅卷面板的逐小题草稿（仅前端断点续批用，不参与判分口径） */
+export type ReviewDraftEntry = {
+  total?: number;
+  questions?: Record<string, number>;
+  /** 上次使用的给分方式：加分 / 扣分 */
+  mode?: "score" | "deduct";
+};
 
 /** 阅卷批注 */
 export interface ReviewAnnotation {
