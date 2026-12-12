@@ -29,10 +29,12 @@ type Settings = {
   auto_unpublish_on_score_change?: string;
   require_original_paper?: string;
   highlight_missing_paper?: string;
+  grading_reveal_student?: string;
 };
 
 const FIELDS: Array<{ key: keyof Settings; label: string; desc: string; type: "toggle" | "number" | "select"; options?: Array<{ value: string; label: string }> }> = [
   { key: "auto_unpublish_on_score_change", label: "成绩变动时自动撤回公布", desc: "默认关闭：补录、改分和异常卷处理后会保持公布，学生能看到最新成绩；开启后，成绩变动会撤回整场公布，需要教师重新公布。", type: "toggle" },
+  { key: "grading_reveal_student", label: "阅卷时显示学生姓名与考号", desc: "默认关闭：阅卷台与回评只显示「匿名试卷」，避免印象分；只有管理员在这里打开后，阅卷教师才能看到姓名和考号。", type: "toggle" },
   { key: "require_original_paper", label: "创建后提示上传原卷", desc: "创建答题卡后打开原卷面板，可关闭并稍后补充；不限制答题卡或 PDF 导出", type: "toggle" },
   { key: "highlight_missing_paper", label: "侧边栏高亮未上传原卷", desc: "左侧列表用颜色标记缺少原卷的考试", type: "toggle" },
 ];

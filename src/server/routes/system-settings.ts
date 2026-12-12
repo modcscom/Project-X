@@ -11,6 +11,7 @@ import { PERMISSIONS } from "../auth/permissions";
 import { getMysqlDb, buildUpsertSQL } from "../db";
 import { analysisCache } from "../services/analysisCache";
 import { ANALYSIS_SETTING_KEYS, invalidateAnalysisThresholdsCache } from "../services/analysisConfig";
+import { GRADING_REVEAL_STUDENT_KEY } from "../services/gradingVisibility";
 
 const router = Router();
 
@@ -22,9 +23,10 @@ router.get(
   async (_req, res) => {
     try {
       const rows = (await getMysqlDb().all(
-        "SELECT `key`, value FROM system_settings WHERE `key` IN (?, ?)",
+        "SELECT `key`, value FROM system_settings WHERE `key` IN (?, ?, ?)",
         "require_original_paper",
-        "highlight_missing_paper"
+        "highlight_missing_paper",
+        GRADING_REVEAL_STUDENT_KEY
       )) as Array<{ key: string; value: string }>;
       const map: Record<string, string> = {};
       for (const r of rows) map[r.key] = r.value;
@@ -33,6 +35,7 @@ router.get(
         data: {
           requireOriginalPaper: map.require_original_paper !== "0" ? 1 : 0,
           highlightMissingPaper: map.highlight_missing_paper !== "0" ? 1 : 0,
+          gradingRevealStudent: map[GRADING_REVEAL_STUDENT_KEY] === "1" ? 1 : 0,
         },
       });
     } catch (err: any) {

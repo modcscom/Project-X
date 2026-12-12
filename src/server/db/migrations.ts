@@ -1607,6 +1607,14 @@ MIGRATIONS.push({ version: 84, name: "operation-logs", up(db) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_operation_logs_actor ON operation_logs (actor_id, created_at)");
 } });
 
+// v85：阅卷匿名。网阅默认不向阅卷教师展示考生姓名/考号，只有管理员在全局设置里
+// 显式打开「阅卷显示学生信息」后才可见；此前池子条目默认带姓名，等于强制实名阅卷。
+MIGRATIONS.push({ version: 85, name: "grading-anonymity-default", up(db) {
+  if (!hasTable(db, "system_settings")) return;
+  db.prepare("INSERT OR IGNORE INTO system_settings (`key`, value) VALUES (?, ?)")
+    .run("grading_reveal_student", "0");
+} });
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

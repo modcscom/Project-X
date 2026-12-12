@@ -21,6 +21,7 @@ import { getBlockConfig } from "./BlockGradingConfigService";
 import { listReviewBlockCrops } from "./AnswerBlockCropService";
 import { examClassPredicate } from "./examClassMemberships";
 import { getAssignmentsByBlock } from "./ReviewAssignmentService";
+import { isGradingRevealStudentEnabled } from "./gradingVisibility";
 import { CLAIM_LOCK_TIMEOUT_MS, MAX_HELD_PAPERS_PER_BLOCK, MAX_HELD_PAPERS_TOTAL } from "../../shared/reviewPoolLimits";
 import type { ReviewBlockCropItem, ReviewPoolEntry, ReviewPoolSummary } from "../../shared/types";
 
@@ -403,6 +404,15 @@ export async function getPoolEntries(
     claimedByName: crop.claimedBy != null ? (nameById.get(crop.claimedBy) ?? null) : null,
     claimCount: crop.claimCount ?? 0
   }));
+
+  // v88 阅卷匿名：默认只给「匿名试卷」，姓名/考号在服务端抹掉
+  if (!(await isGradingRevealStudentEnabled(db))) {
+    for (const entry of entries) {
+      entry.studentName = null;
+      entry.studentNumber = null;
+      entry.anonymous = true;
+    }
+  }
 
   return options.claimedBy === undefined
     ? entries

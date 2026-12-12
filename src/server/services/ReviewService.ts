@@ -440,6 +440,29 @@ export async function submitReviewCropScores(params: {
       || scores[0].scoreType !== "subjective")) {
     throw new ReviewValidationError("请为作文题提交一个主观题分数");
   }
+
+  // v88：同一个题块可能被切成多份切块（按题切、按行切），每份切块只覆盖其中若干小题。
+  // 题块总分口径必须以「本切块实际覆盖的小题」为范围——否则「作图题 15（3 分）」会被
+  // 判成「提交项数 1 与本题块权威题数 2 不一致」而永远交不上去（线上已复现）。
+  const cropQuestionNumbers: number[] = (() => {
+    const raw = (crop as unknown as { question_numbers?: string | null }).question_numbers;
+    try {
+      const parsed = JSON.parse(raw ?? "[]");
+      return Array.isArray(parsed)
+        ? parsed.map((item) => Number(item)).filter((num) => Number.isFinite(num) && num > 0)
+        : [];
+    } catch { return []; }
+  })();
+  if (cropQuestionNumbers.length > 0) {
+    const cropSet = new Set(cropQuestionNumbers);
+    const scoped = cropQuestionNumbers.filter((num) => maxScoreByQuestion.has(num));
+    if (scoped.length > 0 && scoped.length < maxScoreByQuestion.size) {
+      for (const qNum of Array.from(maxScoreByQuestion.keys())) {
+        if (!cropSet.has(qNum)) maxScoreByQuestion.delete(qNum);
+      }
+      maxBlockScore = Array.from(maxScoreByQuestion.values()).reduce((a, b) => a + b, 0);
+    }
+  }
   const config = await getBlockConfig(params.examId, crop.block_id ?? "", blockType, maxBlockScore, db);
   const reviewMode = config.reviewMode;
   const step = config.hasHalfPoint ? 0.5 : 1;

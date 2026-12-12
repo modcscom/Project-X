@@ -635,6 +635,8 @@ export type ReviewPoolSummary = {
 export type ReviewPoolEntry = ReviewBlockCropItem & {
   claimedByName?: string | null;
   claimCount: number;
+  /** v88：阅卷匿名为开时姓名/考号已被服务端抹掉 */
+  anonymous?: boolean;
 };
 
 export type ReviewSubmitScoreInput = {

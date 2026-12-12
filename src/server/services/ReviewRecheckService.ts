@@ -17,6 +17,7 @@ import { CardRepository } from "../repositories/CardRepository";
 import { recomputeExamRankings, roundScore } from "./rankingUpdate";
 import { markScoreMutated } from "./examPublishEvents";
 import { getBlockConfig } from "./BlockGradingConfigService";
+import { isGradingRevealStudentEnabled } from "./gradingVisibility";
 import { objectiveQuestionDefinitions } from "../../shared/grading";
 import { ReviewValidationError } from "./ReviewService";
 import type { ReviewSubmitScoreInput } from "../../shared/types";
@@ -46,6 +47,11 @@ export async function listRecheckItems(params: {
   studentKeyword?: string;
   limit?: number;
 }, db: DbAdapter = getMysqlDb()): Promise<RecheckItemRow[]> {
+  // v88 阅卷匿名：姓名/考号不外发；匿名状态下按学生关键字检索也一并停用，
+  // 否则用姓名/考号反查就能定位是哪一份卷子。
+  const revealStudent = await isGradingRevealStudentEnabled(db);
+  if (params.studentKeyword?.trim() && !revealStudent) return [];
+
   const conds: string[] = ["c.exam_id = ?", "c.status = 'reviewed'"];
   const args: unknown[] = [params.examId];
   if (params.blockId) { conds.push("c.block_id = ?"); args.push(params.blockId); }
@@ -113,13 +119,14 @@ export async function listRecheckItems(params: {
     const key = `${row.blockId ?? ""}:${row.studentId ?? 0}`;
     return {
       ...row,
+      studentName: revealStudent ? row.studentName : null,
+      studentNumber: revealStudent ? row.studentNumber : null,
       blockTitle: row.blockId ? titleByBlock.get(row.blockId) ?? row.blockId : null,
       questionScores: scoreIndex.get(key) ?? {},
       maxScores: Object.fromEntries(row.blockId ? maxByBlockQuestion.get(row.blockId) ?? [] : [])
     };
   });
 }
-
 export interface RecheckResult {
   cropId: string;
   oldScore: number | null;

@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   ArrowLeft, ChevronLeft, ChevronRight, ClipboardList, ZoomIn, ZoomOut, RotateCw, RotateCcw, PenLine,
-  Maximize2, CircleUserRound
+  Maximize2, CircleUserRound, GripVertical, Minimize2
 } from "lucide-react";
 import { fetchJson, mediaUrl } from "../auth/api";
 import { MarkingScorePanel, type MarkingQuestion } from "./MarkingScorePanel";
 import { AnnotationOverlay } from "./AnnotationOverlay";
-import type { ReviewBlockCropItem, ReviewAnnotation, ReviewDraftEntry, ReviewSession, ReviewSubmitResult } from "../../../../shared/types";
+import type { ReviewPoolEntry, ReviewAnnotation, ReviewDraftEntry, ReviewSession, ReviewSubmitResult } from "../../../../shared/types";
 import { Button, EmptyState, Spinner } from "./ui/v2";
 import { cn } from "../lib/utils";
 import { retryMediaTicketImage } from "../lib/mediaTicketRetry";
@@ -62,7 +62,7 @@ function draftToSession(drafts: Record<string, CropDraft>): Record<number, Revie
 }
 
 export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
-  const [queue, setQueue] = useState<ReviewBlockCropItem[]>([]);
+  const [queue, setQueue] = useState<ReviewPoolEntry[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
   /** v87：切块图按容器自适应缩放，宽条切块也能铺满作答区，而不是孤零零挂在左上角 */
@@ -83,6 +83,60 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
   const [scoringMode, setScoringMode] = useState<string>("block_total");
   const imageRef = useRef<HTMLDivElement>(null);
   const imageElRef = useRef<HTMLImageElement | null>(null);
+
+  // v88：评分面板改成可拖动的悬浮栏（成熟网阅软件的做法：整张卷子铺满，评分栏浮在上面随便挪）
+  const stageRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ dx: number; dy: number; rect: DOMRect } | null>(null);
+  const [panelPos, setPanelPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem("px.gradingPanelPos");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { x?: number; y?: number };
+      if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) return { x: Number(parsed.x), y: Number(parsed.y) };
+    } catch { /* 忽略坏存档 */ }
+    return null;
+  });
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+
+  const startPanelDrag = (event: React.PointerEvent) => {
+    const stage = stageRef.current;
+    const panel = panelRef.current;
+    if (!stage || !panel) return;
+    const rect = stage.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    dragRef.current = { dx: event.clientX - panelRect.left, dy: event.clientY - panelRect.top, rect };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  };
+
+  const movePanel = (event: React.PointerEvent) => {
+    const drag = dragRef.current;
+    const panel = panelRef.current;
+    if (!drag || !panel) return;
+    const maxX = Math.max(0, drag.rect.width - panel.offsetWidth);
+    const maxY = Math.max(0, drag.rect.height - 48);
+    setPanelPos({
+      x: Math.min(Math.max(0, event.clientX - drag.rect.left - drag.dx), maxX),
+      y: Math.min(Math.max(0, event.clientY - drag.rect.top - drag.dy), maxY)
+    });
+  };
+
+  const endPanelDrag = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setPanelPos((pos) => {
+      if (pos) {
+        try { window.localStorage.setItem("px.gradingPanelPos", JSON.stringify(pos)); } catch { /* 存不了就算了 */ }
+      }
+      return pos;
+    });
+  };
+
+  const resetPanelPos = () => {
+    setPanelPos(null);
+    setPanelCollapsed(false);
+    try { window.localStorage.removeItem("px.gradingPanelPos"); } catch { /* 忽略 */ }
+  };
 
   const current = queue[currentIndex];
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
@@ -121,7 +175,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
   const pendingSession = useRef(Promise.resolve());
   const sessionUrl = `/api/review-session/exams/${examId}/blocks/${encodeURIComponent(blockId)}`;
   const fetchQueue = useCallback(async () => {
-    const res = await fetchJson<{ data: { entries: ReviewBlockCropItem[] } }>(
+    const res = await fetchJson<{ data: { entries: ReviewPoolEntry[] } }>(
       `/api/review-pool/exams/${examId}/blocks/${encodeURIComponent(blockId)}?mine=1`
     );
     return res.data.entries;
@@ -142,7 +196,7 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
     setClaiming(true);
     setError(null);
     try {
-      const res = await fetchJson<{ ok: boolean; data?: ReviewBlockCropItem; error?: string }>(
+      const res = await fetchJson<{ ok: boolean; data?: ReviewPoolEntry; error?: string }>(
         `/api/review-pool/exams/${examId}/blocks/${encodeURIComponent(blockId)}/claim`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) }
       );
@@ -490,9 +544,11 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           <div className="min-w-0">
             <div className="flex items-baseline gap-2 truncate text-sm font-medium text-foreground">
               <span className="truncate">
-                {current?.studentName || (current?.studentId ? `学生 #${current.studentId}` : "未识别学生")}
+                {current?.anonymous
+                  ? `匿名试卷 · 第 ${currentIndex + 1} 份`
+                  : current?.studentName || (current?.studentId ? `学生 #${current.studentId}` : "未识别学生")}
               </span>
-              {current?.studentNumber && (
+              {!current?.anonymous && current?.studentNumber && (
                 <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
                   考号 {current.studentNumber}
                 </span>
@@ -542,10 +598,10 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
         </div>
       </header>
 
-      {/* 主体 — PAD/移动端上下分栏，≥1100px 左右分栏（右侧固定评分面板） */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden min-[1100px]:grid-cols-[minmax(0,1fr)_380px] min-[1100px]:grid-rows-1">
-        {/* 左侧: 作答图 */}
-        <section className="flex min-h-0 flex-col overflow-hidden bg-secondary">
+      {/* 主体 — 作答区铺满，评分栏是可拖动的悬浮窗 */}
+      <div ref={stageRef} className="relative min-h-0 flex-1 overflow-hidden">
+        {/* 作答图 */}
+        <section className="flex h-full min-h-0 flex-col overflow-hidden bg-secondary">
           {/* 页码切换 + 批改范围提示 */}
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             {parts && parts.length > 1 && parts.map((image, index) => (
@@ -654,41 +710,82 @@ export function GradePanel({ examId, blockId, teacherId, onBack }: Props) {
           </div>
         </section>
 
-        {/* 右侧: 评分面板 */}
-        <aside className="min-h-0 border-t border-border-subtle bg-card min-[1100px]:border-l min-[1100px]:border-t-0">
-          <MarkingScorePanel
-            questions={questions}
-            perQuestion={perQuestion}
-            activeQuestion={activeQuestion}
-            onActiveQuestion={setActiveQuestion}
-            scores={draft?.questions ?? {}}
-            onQuestionScore={handleQuestionScore}
-            blockScore={blockScore}
-            onBlockScore={handleBlockScore}
-            maxScore={panelMaxScore}
-            hasHalfPoint={current?.hasHalfPoint === 1}
-            deductMode={deductMode}
-            onDeductModeChange={(value) => {
-              setDeductMode(value);
-              if (current) {
-                const nextDraft: CropDraft = {
-                  ...(drafts[current.id] ?? { questions: {} }),
-                  mode: value ? "deduct" : "score"
-                };
-                const next = { ...drafts, [current.id]: nextDraft };
-                setDrafts(next);
-                saveSession(currentIndex, next, current.id);
-              }
-            }}
-            scopeActive={scopeActive}
-            saving={saving}
-            canSubmit={Boolean(current) && !current?.reviewIssue && hasEnteredScore}
-            onSubmit={() => void handleSubmit()}
-            error={error ? { message: error, tone: errorTone === "success" ? "success" : "error" } : null}
-            disabled={Boolean(current?.reviewIssue)}
-          />
-        </aside>
+        {/* 评分悬浮栏：拖动顶部把手工位，位置记在本机，点「复位」回右上角 */}
+        <div
+          ref={panelRef}
+          className="absolute z-30 flex w-[380px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
+          style={{
+            ...(panelPos ? { left: panelPos.x, top: panelPos.y } : { right: 12, top: 12 }),
+            maxHeight: panelPos ? `calc(100% - ${panelPos.y}px - 8px)` : "calc(100% - 24px)"
+          }}
+        >
+          <div
+            onPointerDown={startPanelDrag}
+            onPointerMove={movePanel}
+            onPointerUp={endPanelDrag}
+            onPointerCancel={endPanelDrag}
+            className="flex cursor-move touch-none select-none items-center gap-1.5 border-b border-border-subtle bg-secondary px-2.5 py-1 text-[11px] text-muted-foreground"
+            title="按住这里可以拖动评分栏"
+          >
+            <GripVertical className="size-3.5" aria-hidden />
+            <span>评分栏 · 可拖动</span>
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={resetPanelPos}
+                className="rounded px-1.5 py-0.5 hover:bg-card hover:text-foreground"
+              >
+                复位
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanelCollapsed((value) => !value)}
+                aria-label={panelCollapsed ? "展开评分栏" : "收起评分栏"}
+                className="rounded p-0.5 hover:bg-card hover:text-foreground"
+              >
+                {panelCollapsed ? <Maximize2 className="size-3.5" /> : <Minimize2 className="size-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          {!panelCollapsed && (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <MarkingScorePanel
+                questions={questions}
+                perQuestion={perQuestion}
+                activeQuestion={activeQuestion}
+                onActiveQuestion={setActiveQuestion}
+                scores={draft?.questions ?? {}}
+                onQuestionScore={handleQuestionScore}
+                blockScore={blockScore}
+                onBlockScore={handleBlockScore}
+                maxScore={panelMaxScore}
+                hasHalfPoint={current?.hasHalfPoint === 1}
+                deductMode={deductMode}
+                onDeductModeChange={(value) => {
+                  setDeductMode(value);
+                  if (current) {
+                    const nextDraft: CropDraft = {
+                      ...(drafts[current.id] ?? { questions: {} }),
+                      mode: value ? "deduct" : "score"
+                    };
+                    const next = { ...drafts, [current.id]: nextDraft };
+                    setDrafts(next);
+                    saveSession(currentIndex, next, current.id);
+                  }
+                }}
+                scopeActive={scopeActive}
+                saving={saving}
+                canSubmit={Boolean(current) && !current?.reviewIssue && hasEnteredScore}
+                onSubmit={() => void handleSubmit()}
+                error={error ? { message: error, tone: errorTone === "success" ? "success" : "error" } : null}
+                disabled={Boolean(current?.reviewIssue)}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 }
+
